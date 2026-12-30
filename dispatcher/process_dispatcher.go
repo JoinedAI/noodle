@@ -171,7 +171,11 @@ func (d *ProcessDispatcher) startSessionProcess(
 		return nil, nil, fmt.Errorf("build command: %w", err)
 	}
 	cmd.Dir = req.WorktreePath
-	cmd.Env = append(buildDispatchEnv(req), "NOODLE_SESSION_ID="+sessionID)
+	env := append(buildDispatchEnv(req), "NOODLE_SESSION_ID="+sessionID)
+	if d.projectDir != "" {
+		env = append(env, "NOODLE_PROJECT_DIR="+d.projectDir)
+	}
+	cmd.Env = env
 
 	process, err := StartProcess(cmd)
 	if err != nil {

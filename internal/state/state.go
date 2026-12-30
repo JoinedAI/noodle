@@ -108,9 +108,10 @@ type StageNode struct {
 	TaskKey     string                     `json:"task_key"`
 	Prompt      string                     `json:"prompt"`
 	Skill       string                     `json:"skill"`
-	Provider    string                     `json:"provider"`
-	Model       string                     `json:"model"`
-	Runtime     string                     `json:"runtime"`
+	Provider       string                     `json:"provider"`
+	Model          string                     `json:"model"`
+	ReasoningLevel string                     `json:"reasoning_level,omitempty"`
+	Runtime        string                     `json:"runtime"`
 	Group       int                        `json:"group"`
 	Status      StageLifecycleStatus       `json:"status"`
 	Extra       map[string]json.RawMessage `json:"extra,omitempty"`

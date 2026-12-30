@@ -248,6 +248,9 @@ func (l *Loop) reconcileStaleDispatchStages() error {
 			if _, adopted := l.cooks.adoptedTargets[order.ID]; adopted {
 				continue
 			}
+			if _, reviewed := l.canonical.PendingReviews[order.ID]; reviewed {
+				continue
+			}
 			for si := range order.Stages {
 				if order.Stages[si].Status != StageStatusActive {
 					continue

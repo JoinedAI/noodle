@@ -131,8 +131,10 @@ func LoadSnapshot(runtimeDir string, now time.Time, state loop.LoopState) (Snaps
 				} else if sid := completedSessionByStage[orderStageKey{order.ID, s.TaskKey}]; sid != "" {
 					s.SessionID = sid
 				}
-			} else if sid := completedSessionByStage[orderStageKey{order.ID, s.TaskKey}]; sid != "" {
-				s.SessionID = sid
+			} else if stage.Status != string(canonicalstate.StagePending) && stage.Status != string(orderx.StageStatusPending) {
+				if sid := completedSessionByStage[orderStageKey{order.ID, s.TaskKey}]; sid != "" {
+					s.SessionID = sid
+				}
 			}
 			stages = append(stages, s)
 		}

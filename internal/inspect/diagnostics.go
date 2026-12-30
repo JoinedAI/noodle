@@ -153,7 +153,7 @@ func scanDiskDiagnostics(report *Report, runtimeDir string, maxSessions int) {
 
 		size, tail := readStderrTail(filepath.Join(entry.path, "stderr.log"))
 		stderrSizes[entry.id] = size
-		if size > 0 {
+		if size > 0 && !isBenignStderr(tail) {
 			report.Problems = append(report.Problems, Problem{
 				Severity:  "error",
 				Kind:      "stderr",
@@ -396,6 +396,11 @@ func newLargeScanner(r io.Reader) *bufio.Scanner {
 	s := bufio.NewScanner(r)
 	s.Buffer(make([]byte, 0, 64*1024), maxScannerBytes)
 	return s
+}
+
+func isBenignStderr(tail string) bool {
+	trimmed := strings.TrimSpace(tail)
+	return trimmed == "" || trimmed == "Reading prompt from stdin..."
 }
 
 func firstNonEmpty(values ...string) string {

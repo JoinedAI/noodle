@@ -729,3 +729,41 @@ func TestLoadSnapshotAttachesSessionIDForCanonicalStageStatuses(t *testing.T) {
 		t.Errorf("review stage session_id = %q, want cook-review", got)
 	}
 }
+
+func TestLoadSnapshotPendingStageDoesNotInheritPriorCompletedSession(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+
+	loopState := loop.LoopState{
+		Status: "running",
+		RecentHistory: []mise.HistoryItem{
+			{
+				SessionID:   "prior-quality-session",
+				OrderID:     "JOI-2",
+				TaskKey:     "quality",
+				Status:      "completed",
+				CompletedAt: now.Add(-1 * time.Minute),
+			},
+		},
+		Projection: projection.SnapshotView{
+			Orders: []projection.OrderProjection{
+				{
+					ID:     "JOI-2",
+					Status: string(canonicalstate.OrderActive),
+					Stages: []projection.StageProjection{
+						{TaskKey: "execute", Status: string(canonicalstate.StageRunning)},
+						{TaskKey: "quality", Status: string(canonicalstate.StagePending)},
+					},
+				},
+			},
+		},
+	}
+
+	snap, err := LoadSnapshot(dir, now, loopState)
+	if err != nil {
+		t.Fatalf("LoadSnapshot: %v", err)
+	}
+	if got := snap.Orders[0].Stages[1].SessionID; got != "" {
+		t.Errorf("pending stage inherited stale session_id %q, want empty", got)
+	}
+}

@@ -49,9 +49,10 @@ type StageProjection struct {
 	TaskKey     string                     `json:"task_key,omitempty"`
 	Prompt      string                     `json:"prompt,omitempty"`
 	Skill       string                     `json:"skill,omitempty"`
-	Provider    string                     `json:"provider"`
-	Model       string                     `json:"model"`
-	Runtime     string                     `json:"runtime,omitempty"`
+	Provider       string                     `json:"provider"`
+	Model          string                     `json:"model"`
+	ReasoningLevel string                     `json:"reasoning_level,omitempty"`
+	Runtime        string                     `json:"runtime,omitempty"`
 	Group       int                        `json:"group,omitempty"`
 	Status      string                     `json:"status"`
 	Extra       map[string]json.RawMessage `json:"extra,omitempty"`
