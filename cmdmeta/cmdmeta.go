@@ -28,6 +28,13 @@ func Commands() []Command {
 		}},
 		{Name: "version", Short: "Print noodle version"},
 		{Name: "status", Short: "Show compact runtime status"},
+		{Name: "inspect", Short: "Inspect live or recent runs, sessions, and errors", Flags: []Flag{
+			{Name: "json", Type: "bool", Desc: "Output structured JSON"},
+			{Name: "errors", Type: "bool", Desc: "Show only errors and anomalies"},
+			{Name: "tail", Type: "int", Default: "30", Desc: "Recent canonical events for session view"},
+			{Name: "watch", Short: "w", Type: "bool", Desc: "Stream updates on run state changes"},
+			{Name: "wait", Type: "bool", Desc: "Wait until next run state change and exit"},
+		}},
 		{Name: "skills", Short: "List resolved skills", Subcommands: []Command{
 			{Name: "list", Short: "List all resolved skills"},
 		}},

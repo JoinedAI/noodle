@@ -12,7 +12,7 @@ func TestRootCommandRegistersAllSubcommands(t *testing.T) {
 	root := NewRootCmd()
 
 	expected := []string{
-		"start", "version", "skills", "schema", "status",
+		"start", "version", "skills", "schema", "status", "inspect",
 		"worktree", "event", "reset",
 	}
 
