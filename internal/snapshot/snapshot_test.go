@@ -11,6 +11,7 @@ import (
 
 	"github.com/poteto/noodle/event"
 	"github.com/poteto/noodle/internal/projection"
+	canonicalstate "github.com/poteto/noodle/internal/state"
 	"github.com/poteto/noodle/loop"
 	"github.com/poteto/noodle/mise"
 )
@@ -639,5 +640,92 @@ func TestLoadSnapshotNilSlicesMarshalAsEmptyArrays(t *testing.T) {
 		if strings.Contains(jsonStr, needle) {
 			t.Errorf("%s is null in JSON, want []", field)
 		}
+	}
+}
+
+func TestLoadSnapshotAttachesSessionIDForCanonicalStageStatuses(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+
+	loopState := loop.LoopState{
+		Status: "running",
+		ActiveCooks: []loop.CookSummary{
+			{
+				SessionID:   "cook-running",
+				OrderID:     "order-running",
+				TaskKey:     "execute",
+				Provider:    "claude",
+				Model:       "claude-opus-5-6",
+				DisplayName: "robust-turnip",
+				Status:      "running",
+			},
+			{
+				SessionID:   "cook-dispatching",
+				OrderID:     "order-dispatching",
+				TaskKey:     "execute",
+				Provider:    "claude",
+				Model:       "claude-opus-5-6",
+				DisplayName: "keen-radish",
+				Status:      "running",
+			},
+		},
+		Projection: projection.SnapshotView{
+			Orders: []projection.OrderProjection{
+				{
+					ID:     "order-running",
+					Title:  "Running order",
+					Status: string(canonicalstate.OrderActive),
+					Stages: []projection.StageProjection{
+						{TaskKey: "execute", Status: string(canonicalstate.StageRunning)},
+						{TaskKey: "quality", Status: string(canonicalstate.StagePending)},
+					},
+				},
+				{
+					ID:     "order-dispatching",
+					Title:  "Dispatching order",
+					Status: string(canonicalstate.OrderActive),
+					Stages: []projection.StageProjection{
+						{TaskKey: "execute", Status: string(canonicalstate.StageDispatching)},
+					},
+				},
+				{
+					ID:     "order-review",
+					Title:  "Review order",
+					Status: string(canonicalstate.OrderActive),
+					Stages: []projection.StageProjection{
+						{TaskKey: "execute", Status: string(canonicalstate.StageReview)},
+					},
+				},
+			},
+			PendingReviews: []projection.PendingReviewProjection{
+				{
+					OrderID:    "order-review",
+					StageIndex: 0,
+					TaskKey:    "execute",
+					SessionID:  "cook-review",
+				},
+			},
+			PendingReviewCount: 1,
+		},
+	}
+
+	snap, err := LoadSnapshot(dir, now, loopState)
+	if err != nil {
+		t.Fatalf("LoadSnapshot: %v", err)
+	}
+	if len(snap.Orders) != 3 {
+		t.Fatalf("order count = %d, want 3", len(snap.Orders))
+	}
+	if got := snap.Orders[0].Stages[0].SessionID; got != "cook-running" {
+		t.Errorf("running stage session_id = %q, want cook-running", got)
+	}
+	if got := snap.Orders[0].Stages[1].SessionID; got != "" {
+		t.Errorf("pending stage session_id = %q, want empty", got)
+	}
+	if got := snap.Orders[1].Stages[0].SessionID; got != "cook-dispatching" {
+		t.Errorf("dispatching stage session_id = %q, want cook-dispatching", got)
+	}
+	if got := snap.Orders[2].Stages[0].SessionID; got != "cook-review" {
+		t.Errorf("review stage session_id = %q, want cook-review", got)
 	}
 }

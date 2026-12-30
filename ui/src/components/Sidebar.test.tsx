@@ -255,4 +255,69 @@ describe("Sidebar", () => {
     expect(avatar).toBeTruthy();
     expect(avatar?.textContent).toBe("S");
   });
+
+  it("renders active cooks under Agents and navigates on click", async () => {
+    mockSnapshot = buildSnapshot({
+      active: [
+        buildSession({
+          id: "schedule-1",
+          display_name: "",
+          task_key: "schedule",
+          status: "running",
+        }),
+        buildSession({
+          id: "joi-2-exec",
+          display_name: "robust-turnip",
+          task_key: "execute",
+          model: "claude-opus-5-6",
+          status: "running",
+        }),
+      ],
+    });
+
+    render(<Sidebar />);
+    const user = userEvent.setup();
+    expect(screen.getByText("robust-turnip")).toBeInTheDocument();
+    expect(screen.queryByText("schedule-1")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("robust-turnip"));
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/actor/$id",
+      params: { id: "joi-2-exec" },
+    });
+  });
+
+  it("marks running canonical stages as active, expands order, and navigates on click", async () => {
+    mockSnapshot = buildSnapshot({
+      orders: [
+        buildOrder({
+          id: "JOI-2",
+          title: "Audit simulated worlds",
+          status: "active",
+          stages: [
+            buildStage({ status: "running", task_key: "execute", session_id: "joi-2-exec" }),
+            buildStage({ status: "pending", task_key: "quality" }),
+          ],
+        }),
+      ],
+    });
+
+    const { container } = render(<Sidebar />);
+    const user = userEvent.setup();
+
+    const orderBtn = screen.getByText("Audit simulated worlds").closest("button");
+    expect(orderBtn).toHaveAttribute("aria-expanded", "true");
+    expect(orderBtn?.className).toContain("has-active-stage");
+
+    const stageBtn = screen.getByText("execute 1").closest("button");
+    expect(stageBtn?.className).toContain("stage-active");
+    expect(stageBtn).not.toBeDisabled();
+    expect(container.querySelector(".tree-stage.stage-active")).toBeTruthy();
+
+    await user.click(screen.getByText("execute 1"));
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/actor/$id",
+      params: { id: "joi-2-exec" },
+    });
+  });
 });

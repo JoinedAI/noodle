@@ -17,12 +17,26 @@ import { OverflowTooltip } from "./OverflowTooltip";
 
 const stageStatusIcon: Record<StageStatus, { icon: React.ReactNode; cls: string }> = {
   active: { icon: <Play size={12} strokeWidth={2.25} />, cls: "stage-active" },
+  running: { icon: <Play size={12} strokeWidth={2.25} />, cls: "stage-active" },
+  dispatching: { icon: <Play size={12} strokeWidth={2.25} />, cls: "stage-active" },
   merging: { icon: <Play size={12} strokeWidth={2.25} />, cls: "stage-active" },
+  review: { icon: <BadgeCheck size={12} strokeWidth={2.25} />, cls: "stage-active" },
   pending: { icon: <Square size={11} />, cls: "stage-pending" },
   completed: { icon: <Check size={11} />, cls: "stage-done" },
   failed: { icon: <X size={11} />, cls: "stage-done" },
+  skipped: { icon: <Square size={11} />, cls: "stage-done" },
   cancelled: { icon: <Square size={11} />, cls: "stage-pending" },
 };
+
+function isStageActive(status: StageStatus): boolean {
+  return (
+    status === "active" ||
+    status === "running" ||
+    status === "dispatching" ||
+    status === "merging" ||
+    status === "review"
+  );
+}
 
 function ConnectionDot() {
   const status = useWSStatus();
@@ -97,7 +111,7 @@ export function Sidebar() {
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(() => {
     const initial = new Set<string>();
     for (const order of snapshot.orders) {
-      if (order.stages.some((s) => s.status === "active" || s.status === "merging")) {
+      if (order.stages.some((s) => isStageActive(s.status))) {
         initial.add(order.id);
       }
     }
@@ -149,6 +163,11 @@ export function Sidebar() {
     }
     return bootstrapScheduleRunning || bootstrapSchedulePending;
   });
+  const activeCooks = snapshot.active.filter(
+    (s) =>
+      s.task_key?.toLowerCase().trim() !== "schedule" &&
+      !s.id.toLowerCase().startsWith("bootstrap-schedule"),
+  );
 
   return (
     <aside className="sidebar">
@@ -205,6 +224,30 @@ export function Sidebar() {
             <div className={`status-dot ${wsStatus === "connected" ? "active" : "idle"}`} />
           </button>
         </li>
+        {activeCooks.map((cook) => {
+          const cookChannel: ChannelId = { type: "agent", sessionId: cook.id };
+          const isCookActive = channelEq(activeChannel, cookChannel);
+          const name = cook.display_name || cook.id;
+          const avatar = (name.trim().charAt(0) || "A").toUpperCase();
+          const meta = [cook.task_key, cook.model].filter(Boolean).join(" · ") || cook.status;
+          const isRunning = cook.status === "running";
+          return (
+            <li key={cook.id}>
+              <button
+                type="button"
+                className={`agent-item ${isCookActive ? "active" : ""}`}
+                onClick={() => selectChannel(cookChannel)}
+              >
+                <div className="agent-avatar">{avatar}</div>
+                <div className="agent-info">
+                  <span className="agent-name">{name}</span>
+                  <span className="agent-meta-line">{meta}</span>
+                </div>
+                <div className={`status-dot ${isRunning ? "active" : "idle"}`} />
+              </button>
+            </li>
+          );
+        })}
       </ul>
 
       <div className="section-label">
@@ -219,7 +262,7 @@ export function Sidebar() {
         )}
         {visibleOrders.map((order) => {
           const isExpanded = expandedOrders.has(order.id);
-          const hasActiveStage = order.stages.some((s) => s.status === "active");
+          const hasActiveStage = order.stages.some((s) => isStageActive(s.status));
           const isBootstrapScheduleOrder =
             (bootstrapScheduleRunning || bootstrapSchedulePending) &&
             order.id.toLowerCase().trim() === "schedule" &&

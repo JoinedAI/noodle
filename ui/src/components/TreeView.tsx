@@ -25,6 +25,9 @@ type PointNode = HierarchyPointNode<TreeNodeData>;
 const statusDotColors: Record<string, string> = {
   active: "var(--color-accent)",
   running: "var(--color-green)",
+  dispatching: "var(--color-accent)",
+  merging: "var(--color-accent)",
+  review: "var(--color-accent)",
   completed: "var(--color-green)",
   failed: "var(--color-red)",
   pending: "#555",
@@ -49,7 +52,12 @@ function esc(s: string): string {
 }
 
 function nodeHTML(data: TreeNodeData): string {
-  const isActive = data.status === "active" || data.status === "running";
+  const isActive =
+    data.status === "active" ||
+    data.status === "running" ||
+    data.status === "dispatching" ||
+    data.status === "merging" ||
+    data.status === "review";
   const borderColor = isActive ? "var(--color-accent)" : "#444";
   const dotColor = statusDotColors[data.status] ?? "var(--color-border-subtle)";
 
@@ -96,7 +104,7 @@ function edgePath(d: HierarchyPointLink<TreeNodeData>): string {
 
 function isEdgeActive(d: HierarchyPointLink<TreeNodeData>): boolean {
   const st = d.target.data.status;
-  return st === "active" || st === "running";
+  return st === "active" || st === "running" || st === "dispatching" || st === "merging";
 }
 
 function renderTree(

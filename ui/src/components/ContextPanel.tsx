@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import {
   useActiveChannel,
   useSuspenseSnapshot,
@@ -61,6 +62,7 @@ function SystemFooter({ snapshot }: { snapshot: Snapshot }) {
 }
 
 function SchedulerContext({ snapshot }: { snapshot: Snapshot }) {
+  const navigate = useNavigate();
   const warningCount = snapshot.warnings?.length ?? 0;
   const warningsWithKeys = keyByOccurrence(snapshot.warnings ?? []);
   const completedOrders = snapshot.orders.filter((o) => o.status === "completed").length;
@@ -82,11 +84,25 @@ function SchedulerContext({ snapshot }: { snapshot: Snapshot }) {
           <div className="stage-rail">
             {snapshot.active.map((s) => {
               const isRunning = s.status === "running";
+              const isScheduleSession =
+                s.task_key?.toLowerCase().trim() === "schedule" &&
+                !s.id.toLowerCase().startsWith("bootstrap-schedule");
               return (
-                <div key={s.id} className={`stage-item ${isRunning ? "current" : ""}`}>
+                <button
+                  type="button"
+                  key={s.id}
+                  className={`stage-item ${isRunning ? "current" : ""}`}
+                  onClick={() => {
+                    if (isScheduleSession) {
+                      navigate({ to: "/" });
+                    } else {
+                      navigate({ to: "/actor/$id", params: { id: s.id } });
+                    }
+                  }}
+                >
                   <div className={`stage-dot ${isRunning ? "active" : "pending"}`} />
                   <span>{s.display_name || s.id}</span>
-                </div>
+                </button>
               );
             })}
           </div>

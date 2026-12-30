@@ -9,6 +9,7 @@ import (
 	"github.com/poteto/noodle/event"
 	"github.com/poteto/noodle/internal/orderx"
 	"github.com/poteto/noodle/internal/projection"
+	canonicalstate "github.com/poteto/noodle/internal/state"
 	"github.com/poteto/noodle/internal/stringx"
 	"github.com/poteto/noodle/loop"
 )
@@ -92,11 +93,24 @@ func LoadSnapshot(runtimeDir string, now time.Time, state loop.LoopState) (Snaps
 		}
 	}
 
+	// Build a lookup from (order ID, stage index) to pending review session ID so
+	// stages awaiting review remain navigable in the UI.
+	type orderStageIndexKey struct {
+		orderID    string
+		stageIndex int
+	}
+	reviewSessionByStage := make(map[orderStageIndexKey]string, len(projected.PendingReviews))
+	for _, review := range projected.PendingReviews {
+		if review.OrderID != "" && review.SessionID != "" {
+			reviewSessionByStage[orderStageIndexKey{review.OrderID, review.StageIndex}] = review.SessionID
+		}
+	}
+
 	orders := make([]Order, 0, len(projected.Orders))
 	for _, order := range projected.Orders {
 		activeSessionID := cookSessionByOrder[order.ID]
 		stages := make([]Stage, 0, len(order.Stages))
-		for _, stage := range order.Stages {
+		for stageIdx, stage := range order.Stages {
 			s := Stage{
 				TaskKey:   stage.TaskKey,
 				Prompt:    stage.Prompt,
@@ -109,8 +123,14 @@ func LoadSnapshot(runtimeDir string, now time.Time, state loop.LoopState) (Snaps
 				Extra:     cloneRawMap(stage.Extra),
 				SessionID: "",
 			}
-			if (stage.Status == string(orderx.StageStatusActive) || stage.Status == string(orderx.StageStatusMerging)) && activeSessionID != "" {
+			if isActiveStageStatus(stage.Status) && activeSessionID != "" {
 				s.SessionID = activeSessionID
+			} else if stage.Status == string(canonicalstate.StageReview) {
+				if sid := reviewSessionByStage[orderStageIndexKey{order.ID, stageIdx}]; sid != "" {
+					s.SessionID = sid
+				} else if sid := completedSessionByStage[orderStageKey{order.ID, s.TaskKey}]; sid != "" {
+					s.SessionID = sid
+				}
 			} else if sid := completedSessionByStage[orderStageKey{order.ID, s.TaskKey}]; sid != "" {
 				s.SessionID = sid
 			}
@@ -172,6 +192,18 @@ func projectedPendingReviews(reviews []projection.PendingReviewProjection) []loo
 		})
 	}
 	return items
+}
+
+func isActiveStageStatus(status string) bool {
+	switch status {
+	case string(orderx.StageStatusActive),
+		string(orderx.StageStatusMerging),
+		string(canonicalstate.StageDispatching),
+		string(canonicalstate.StageRunning):
+		return true
+	default:
+		return false
+	}
 }
 
 func cloneRawMap(src map[string]json.RawMessage) map[string]json.RawMessage {
