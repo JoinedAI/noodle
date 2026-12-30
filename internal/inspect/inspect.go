@@ -376,6 +376,12 @@ func Fingerprint(r Report) string {
 		write(fmt.Sprintf("review=%s:%d:%s", pr.OrderID, pr.StageIndex, pr.SessionID))
 	}
 	for _, p := range r.Problems {
+		// Exploratory shell probes (e.g. rg/ls returning exit code 1) emit
+		// canonical_error entries during healthy runs; exclude them so --wait
+		// wakes only on lifecycle, review, routing, loop-event, or stderr transitions.
+		if p.Kind == "canonical_error" {
+			continue
+		}
 		write("problem=" + p.Kind + ":" + p.SessionID + ":" + p.OrderID + ":" + p.Message)
 	}
 	return hex.EncodeToString(h.Sum(nil))

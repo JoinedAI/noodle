@@ -150,6 +150,32 @@ func TestLoadReportPrefersLiveServerAndFingerprintChanges(t *testing.T) {
 		t.Fatalf("fingerprint not deterministic: %s != %s", fp1, fp2)
 	}
 
+	// Transient canonical_error probes (e.g. rg exit 1) must not trigger --wait wakeups.
+	rWithCanonicalErr := r1
+	rWithCanonicalErr.Problems = append([]Problem(nil), r1.Problems...)
+	rWithCanonicalErr.Problems = append(rWithCanonicalErr.Problems, Problem{
+		Severity:  "error",
+		Kind:      "canonical_error",
+		SessionID: "cook-1",
+		Message:   "command failed (exit 1): rg missing",
+	})
+	if Fingerprint(rWithCanonicalErr) != fp1 {
+		t.Fatal("fingerprint changed on transient canonical_error problem")
+	}
+
+	// Real routing errors must still trigger --wait wakeups.
+	rWithRoutingErr := r1
+	rWithRoutingErr.Problems = append([]Problem(nil), r1.Problems...)
+	rWithRoutingErr.Problems = append(rWithRoutingErr.Problems, Problem{
+		Severity:  "error",
+		Kind:      "routing_error",
+		SessionID: "cook-1",
+		Message:   "canonical routing failed",
+	})
+	if Fingerprint(rWithRoutingErr) == fp1 {
+		t.Fatal("fingerprint did not change after routing_error problem")
+	}
+
 	r1.Orders[0].Stages[0].Status = "review"
 	if Fingerprint(r1) == fp1 {
 		t.Fatal("fingerprint did not change after stage status transition")
