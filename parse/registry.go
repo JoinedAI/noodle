@@ -24,9 +24,12 @@ var codexLineTypes = map[string]struct{}{
 	"thread.started": {},
 	"turn.started":   {},
 	"turn.completed": {},
+	"turn.failed":    {},
 	"item.started":   {},
+	"item.updated":   {},
 	"item.completed": {},
 	"compacted":      {},
+	"error":          {},
 }
 
 var claudeLineTypes = map[string]struct{}{
@@ -37,6 +40,10 @@ var claudeLineTypes = map[string]struct{}{
 	"user":             {},
 	"rate_limit_event": {},
 	"controlresponse":  {},
+	"control_request":  {},
+	"keep_alive":       {},
+	"tool_progress":    {},
+	"tool_use_summary": {},
 }
 
 var agyEventTypes = map[string]struct{}{

@@ -1,6 +1,10 @@
 package parse
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/poteto/noodle/internal/stringx"
+)
 
 type CodexAdapter struct{}
 
@@ -10,6 +14,8 @@ type codexEnvelope struct {
 	Injected  json.RawMessage `json:"_ts"`
 	Payload   json.RawMessage `json:"payload"`
 	Item      json.RawMessage `json:"item"`
+	Error     json.RawMessage `json:"error"`
+	Message   string          `json:"message"`
 }
 
 type codexResponseItem struct {
@@ -84,10 +90,24 @@ func (CodexAdapter) Parse(line []byte) ([]CanonicalEvent, error) {
 		return parseCodexEventMsg(envelope.Payload, ts)
 	case "item.completed", "item.started":
 		return parseCodexItem(envelope.Type, envelope.Item, ts)
+	case "item.updated":
+		// Streaming progress update; item.completed carries the final payload.
+		return nil, nil
 	case "turn.completed":
 		return []CanonicalEvent{{
 			Type:      EventResult,
 			Message:   "turn complete",
+			Timestamp: ts,
+		}}, nil
+	case "turn.failed", "error":
+		msg := stringx.FirstNonEmpty(
+			extractFlexibleMessage(envelope.Error),
+			envelope.Message,
+			"codex turn failed",
+		)
+		return []CanonicalEvent{{
+			Type:      EventError,
+			Message:   msg,
 			Timestamp: ts,
 		}}, nil
 	case "compacted":

@@ -139,13 +139,13 @@ func (ClaudeAdapter) Parse(line []byte) ([]CanonicalEvent, error) {
 		return []CanonicalEvent{event}, nil
 	case "stream_event":
 		return parseClaudeStreamEvent(payload.Event, ts)
-	case "controlresponse":
-		// Transport-control response from Claude stream. Do not emit
+	case "controlresponse", "control_request", "keep_alive":
+		// Transport-control / keepalive frame from Claude stream. Do not emit
 		// canonical activity for this line type.
 		return nil, nil
-	case "rate_limit_event":
-		// Informational transport event. Route as Claude so it doesn't surface
-		// as a canonical routing error, but don't emit canonical activity.
+	case "rate_limit_event", "tool_progress", "tool_use_summary":
+		// Informational transport/heartbeat event. Route as Claude so it doesn't
+		// surface as a canonical routing error, without emitting noisy activity.
 		return nil, nil
 	case "user":
 		msg, ok := decodeClaudeMessage(payload.Message)

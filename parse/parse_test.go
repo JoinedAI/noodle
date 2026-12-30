@@ -83,6 +83,36 @@ func TestDetectProvider(t *testing.T) {
 			expected: "claude",
 		},
 		{
+			name:     "claude_tool_progress",
+			line:     `{"type":"tool_progress","tool_name":"Bash","elapsed_time_seconds":30,"heartbeat":true}`,
+			expected: "claude",
+		},
+		{
+			name:     "claude_tool_use_summary",
+			line:     `{"type":"tool_use_summary","summary":"ran tests"}`,
+			expected: "claude",
+		},
+		{
+			name:     "claude_keep_alive",
+			line:     `{"type":"keep_alive"}`,
+			expected: "claude",
+		},
+		{
+			name:     "claude_control_request",
+			line:     `{"type":"control_request","request_id":"req-1"}`,
+			expected: "claude",
+		},
+		{
+			name:     "codex_item_updated",
+			line:     `{"type":"item.updated","item":{"type":"command_execution"}}`,
+			expected: "codex",
+		},
+		{
+			name:     "codex_turn_failed",
+			line:     `{"type":"turn.failed","error":{"message":"rate limited"}}`,
+			expected: "codex",
+		},
+		{
 			name:    "unknown_type",
 			line:    `{"type":"tool_message"}`,
 			wantErr: true,
@@ -413,5 +443,50 @@ func TestCodexAdapterParsesItemStartedCommandExecution(t *testing.T) {
 	}
 	if events[0].Message != "$ go test ./..." {
 		t.Fatalf("event message: got %q want %q", events[0].Message, "$ go test ./...")
+	}
+}
+
+func TestRegistrySkipsClaudeToolProgressAndTransportEvents(t *testing.T) {
+	registry := NewRegistry()
+	lines := []string{
+		`{"type":"tool_progress","tool_name":"Bash","elapsed_time_seconds":30,"heartbeat":true,"_ts":"2026-12-30T15:22:12Z"}`,
+		`{"type":"tool_use_summary","summary":"ran cargo test","_ts":"2026-12-30T15:22:13Z"}`,
+		`{"type":"keep_alive","_ts":"2026-12-30T15:22:14Z"}`,
+		`{"type":"control_request","request_id":"req-1","_ts":"2026-12-30T15:22:15Z"}`,
+	}
+	for _, line := range lines {
+		provider, events, err := registry.ParseLine([]byte(line))
+		if err != nil {
+			t.Fatalf("ParseLine(%s): %v", line, err)
+		}
+		if provider != "claude" {
+			t.Fatalf("provider for %s = %q, want claude", line, provider)
+		}
+		if len(events) != 0 {
+			t.Fatalf("events for %s = %d, want 0", line, len(events))
+		}
+	}
+}
+
+func TestRegistryParsesCodexItemUpdatedAndTurnFailed(t *testing.T) {
+	registry := NewRegistry()
+
+	provider, events, err := registry.ParseLine([]byte(`{"type":"item.updated","item":{"type":"command_execution"},"_ts":"2026-12-30T15:22:12Z"}`))
+	if err != nil {
+		t.Fatalf("ParseLine(item.updated): %v", err)
+	}
+	if provider != "codex" || len(events) != 0 {
+		t.Fatalf("item.updated = (%q, %d events), want (codex, 0)", provider, len(events))
+	}
+
+	provider, events, err = registry.ParseLine([]byte(`{"type":"turn.failed","error":{"message":"context limit exceeded"},"_ts":"2026-12-30T15:22:13Z"}`))
+	if err != nil {
+		t.Fatalf("ParseLine(turn.failed): %v", err)
+	}
+	if provider != "codex" || len(events) != 1 {
+		t.Fatalf("turn.failed = (%q, %d events), want (codex, 1)", provider, len(events))
+	}
+	if events[0].Type != EventError || events[0].Message != "context limit exceeded" {
+		t.Fatalf("turn.failed event = %#v, want EventError with message", events[0])
 	}
 }
