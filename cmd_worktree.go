@@ -30,16 +30,29 @@ var newWorktreeCommandApp = func() (worktreeCommandApp, error) {
 
 var runWorktreeHook = worktree.RunHook
 
-func newWorktreeCmd(_ *App) *cobra.Command {
+func applyWorktreeConfig(wApp worktreeCommandApp, app *App) {
+	if app == nil {
+		return
+	}
+	concrete, ok := wApp.(*worktree.App)
+	if !ok || concrete == nil {
+		return
+	}
+	concrete.PostCreate = app.Config.Worktree.PostCreate
+	concrete.PostMerge = app.Config.Worktree.PostMerge
+	concrete.SkipDepInstall = app.Config.Worktree.SkipDepInstall
+}
+
+func newWorktreeCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "worktree",
 		Short: cmdmeta.Short("worktree"),
 	}
 	cmd.AddCommand(
 		newWorktreeHookCmd(),
-		newWorktreeCreateCmd(),
+		newWorktreeCreateCmd(app),
 		newWorktreeExecCmd(),
-		newWorktreeMergeCmd(),
+		newWorktreeMergeCmd(app),
 		newWorktreeCleanupCmd(),
 		newWorktreeListCmd(),
 		newWorktreePruneCmd(),
@@ -58,7 +71,7 @@ func newWorktreeHookCmd() *cobra.Command {
 	}
 }
 
-func newWorktreeCreateCmd() *cobra.Command {
+func newWorktreeCreateCmd(app *App) *cobra.Command {
 	var from string
 	cmd := &cobra.Command{
 		Use:   "create <name>",
@@ -69,6 +82,7 @@ func newWorktreeCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			applyWorktreeConfig(wApp, app)
 			var opts []worktree.CreateOpts
 			if f := strings.TrimSpace(from); f != "" {
 				opts = append(opts, worktree.CreateOpts{From: f})
@@ -96,7 +110,7 @@ func newWorktreeExecCmd() *cobra.Command {
 	}
 }
 
-func newWorktreeMergeCmd() *cobra.Command {
+func newWorktreeMergeCmd(app *App) *cobra.Command {
 	var into string
 	cmd := &cobra.Command{
 		Use:   "merge <name>",
@@ -107,6 +121,7 @@ func newWorktreeMergeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			applyWorktreeConfig(wApp, app)
 			var opts []worktree.MergeOpts
 			if i := strings.TrimSpace(into); i != "" {
 				opts = append(opts, worktree.MergeOpts{Into: i})

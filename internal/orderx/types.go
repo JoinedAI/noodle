@@ -29,16 +29,17 @@ const (
 
 // Stage is a unit of work within an order (serialization type).
 type Stage struct {
-	TaskKey     string                     `json:"task_key,omitempty"`
-	Prompt      string                     `json:"prompt,omitempty"`
-	Skill       string                     `json:"skill,omitempty"`
-	Provider    string                     `json:"provider"`
-	Model       string                     `json:"model"`
-	Runtime     string                     `json:"runtime,omitempty"`
-	Group       int                        `json:"group,omitempty"`
-	Status      StageStatus                `json:"status"`
-	Extra       map[string]json.RawMessage `json:"extra,omitempty"`
-	ExtraPrompt string                     `json:"extra_prompt,omitempty"`
+	TaskKey        string                     `json:"task_key,omitempty"`
+	Prompt         string                     `json:"prompt,omitempty"`
+	Skill          string                     `json:"skill,omitempty"`
+	Provider       string                     `json:"provider"`
+	Model          string                     `json:"model"`
+	ReasoningLevel string                     `json:"reasoning_level,omitempty"`
+	Runtime        string                     `json:"runtime,omitempty"`
+	Group          int                        `json:"group,omitempty"`
+	Status         StageStatus                `json:"status"`
+	Extra          map[string]json.RawMessage `json:"extra,omitempty"`
+	ExtraPrompt    string                     `json:"extra_prompt,omitempty"`
 }
 
 // Order is a pipeline of stages (serialization type).

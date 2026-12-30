@@ -274,6 +274,7 @@ func (l *Loop) failStage(_ context.Context, cook *cookHandle, reason string) err
 	)
 
 	l.forwardToScheduler(cook, "stage_failed", reason, nil)
+	l.runOptionalBacklogHook(context.Background(), "fail", cook.orderID, reason)
 	l.cleanupCookWorktree(cook)
 	return nil
 }

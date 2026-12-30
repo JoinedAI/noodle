@@ -39,11 +39,18 @@ var claudeLineTypes = map[string]struct{}{
 	"controlresponse":  {},
 }
 
+var agyEventTypes = map[string]struct{}{
+	"init":        {},
+	"step_update": {},
+	"result":      {},
+}
+
 func NewRegistry() *Registry {
 	return &Registry{
 		adapters: map[string]LogAdapter{
 			"claude": ClaudeAdapter{},
 			"codex":  CodexAdapter{},
+			"agy":    AgyAdapter{},
 		},
 	}
 }
@@ -79,10 +86,11 @@ func (r *Registry) ParseLine(line []byte) (string, []CanonicalEvent, error) {
 	return provider, events, nil
 }
 
-// DetectProvider picks the best adapter from a line's top-level "type".
+// DetectProvider picks the best adapter from a line's top-level "type" or "event".
 func DetectProvider(line []byte) (string, error) {
 	var probe struct {
-		Type string `json:"type"`
+		Type  string `json:"type"`
+		Event string `json:"event"`
 	}
 	if err := json.Unmarshal(line, &probe); err != nil {
 		return "", fmt.Errorf("parse NDJSON line: %w", err)
@@ -90,6 +98,10 @@ func DetectProvider(line []byte) (string, error) {
 
 	lineType := strings.TrimSpace(probe.Type)
 	if lineType == "" {
+		eventType := strings.ToLower(strings.TrimSpace(probe.Event))
+		if _, ok := agyEventTypes[eventType]; ok {
+			return "agy", nil
+		}
 		return "", fmt.Errorf("provider unresolved for line type: missing type")
 	}
 

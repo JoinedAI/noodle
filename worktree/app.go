@@ -18,6 +18,9 @@ type App struct {
 	MergeLockTimeout  time.Duration // 0 uses defaultMergeLockTimeout
 	IntegrationBranch string        // override for the integration branch; auto-discovered when empty
 	Quiet             bool          // suppress stdout/stderr chatter for programmatic callers
+	PostCreate        string        // optional shell hook run after creating a worktree
+	PostMerge         string        // optional shell hook run after merging a worktree
+	SkipDepInstall    bool          // skip automatic package-manager dep install on create/merge
 }
 
 // cmdName returns the full command name for user-facing messages.
@@ -396,6 +399,10 @@ func IsRealWorktree(dir string) bool {
 }
 
 func (a *App) installDeps(dir string) {
+	if a.SkipDepInstall {
+		a.info("Skipping automatic dep install (skip_dep_install=true)")
+		return
+	}
 	pm := DetectPkgManager(dir)
 	bin, args := InstallArgs(pm)
 	if bin == "" {
@@ -408,6 +415,33 @@ func (a *App) installDeps(dir string) {
 	cmd.Stdout = a.stdout()
 	cmd.Stderr = a.stderr()
 	_ = cmd.Run()
+}
+
+func (a *App) runLifecycleHook(label, command, wtName, wtPath string) error {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return nil
+	}
+	a.info(fmt.Sprintf("Running worktree %s hook...", label))
+	cmd := exec.Command("sh", "-c", command)
+	cmd.Dir = a.Root
+	cmd.Env = append(os.Environ(),
+		"NOODLE_WORKTREE_NAME="+wtName,
+		"NOODLE_WORKTREE_PATH="+wtPath,
+		"NOODLE_WORKTREE_ROOT="+a.Root,
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		details := strings.TrimSpace(string(out))
+		if details == "" {
+			return fmt.Errorf("worktree %s hook failed: %w", label, err)
+		}
+		return fmt.Errorf("worktree %s hook failed: %w: %s", label, err, details)
+	}
+	if !a.Quiet && len(out) > 0 {
+		_, _ = a.stdout().Write(out)
+	}
+	return nil
 }
 
 func (a *App) stdout() io.Writer {

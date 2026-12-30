@@ -90,6 +90,9 @@ func (a *App) Merge(name string, opts ...MergeOpts) error {
 	warnings := a.cleanupWorktreeAndBranch(wtPath, mergeBranch, false)
 
 	a.installDeps(a.Root)
+	if err := a.runLifecycleHook("post_merge", a.PostMerge, name, a.Root); err != nil {
+		warnings = append(warnings, err.Error())
+	}
 	for _, warning := range warnings {
 		a.warnf("WARNING: %s\n", warning)
 	}
@@ -135,6 +138,9 @@ func (a *App) MergeRemoteBranch(branch string) error {
 	a.cleanRemote(branch)
 
 	a.installDeps(a.Root)
+	if err := a.runLifecycleHook("post_merge", a.PostMerge, branch, a.Root); err != nil {
+		a.warnf("WARNING: %s\n", err.Error())
+	}
 	a.printf("\nDone. %s merged into %s.\n", mergeRef, base)
 	return nil
 }

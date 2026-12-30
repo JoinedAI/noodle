@@ -81,17 +81,18 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 
 	taskType, _ := l.registry.ByKey(stage.TaskKey)
 	req := loopruntime.DispatchRequest{
-		Name:         name,
-		Prompt:       prompt,
-		Provider:     nonEmpty(stage.Provider, l.config.Routing.Defaults.Provider),
-		Model:        nonEmpty(stage.Model, l.config.Routing.Defaults.Model),
-		Skill:        stage.Skill,
-		WorktreePath: worktreePath,
-		TaskKey:      taskType.Key,
-		Runtime:      nonEmpty(stage.Runtime, "process"),
-		DisplayName:  opts.displayName,
-		Title:        order.Title,
-		RetryCount:   opts.attempt,
+		Name:           name,
+		Prompt:         prompt,
+		Provider:       nonEmpty(stage.Provider, l.config.Routing.Defaults.Provider),
+		Model:          nonEmpty(stage.Model, l.config.Routing.Defaults.Model),
+		Skill:          stage.Skill,
+		ReasoningLevel: strings.TrimSpace(stage.ReasoningLevel),
+		WorktreePath:   worktreePath,
+		TaskKey:        taskType.Key,
+		Runtime:        nonEmpty(stage.Runtime, "process"),
+		DisplayName:    opts.displayName,
+		Title:          order.Title,
+		RetryCount:     opts.attempt,
 	}
 	attemptID := dispatchAttemptID(cand.OrderID, cand.StageIndex, opts.attempt)
 	l.emitEvent(ingest.EventDispatchRequested, map[string]any{
@@ -152,6 +153,10 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 		"session_id":    session.ID(),
 		"worktree_name": name,
 	})
+
+	if cand.StageIndex == 0 && opts.attempt == 0 {
+		l.runOptionalBacklogHook(ctx, "start", cand.OrderID)
+	}
 
 	l.logger.Info("cook dispatched", "order", cand.OrderID, "stage", cand.StageIndex, "session", session.ID(), "worktree", name, "attempt", opts.attempt)
 	return nil
@@ -234,6 +239,7 @@ func (l *Loop) handleCookDispatchFailure(cand dispatchCandidate, stage Stage, wo
 		"error":       reason,
 	})
 	l.forwardToScheduler(cook, "dispatch_failed", reason, nil)
+	l.runOptionalBacklogHook(context.Background(), "fail", cand.OrderID, reason)
 	l.classifyOrderHard(
 		"cycle.dispatch_terminal",
 		OrderFailureClassStageTerminal,

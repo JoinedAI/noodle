@@ -54,6 +54,26 @@ func codexBaseArgs(req DispatchRequest) []string {
 	if strings.TrimSpace(req.Model) != "" {
 		args = append(args, "--model", req.Model)
 	}
+	if strings.TrimSpace(req.ReasoningLevel) != "" {
+		args = append(args, "--effort", strings.TrimSpace(req.ReasoningLevel))
+	}
+	return args
+}
+
+// agyBaseArgs returns the canonical Antigravity CLI flags for a dispatch request.
+// Callers prepend the binary path and append site-specific extras.
+func agyBaseArgs(req DispatchRequest) []string {
+	args := []string{
+		"--dangerously-skip-permissions",
+		"--input-format", "stream-json",
+		"--output-format", "stream-json",
+	}
+	if strings.TrimSpace(req.Model) != "" {
+		args = append(args, "--model", req.Model)
+	}
+	if strings.TrimSpace(req.ReasoningLevel) != "" {
+		args = append(args, "--effort", strings.TrimSpace(req.ReasoningLevel))
+	}
 	return args
 }
 
@@ -126,6 +146,10 @@ func composePrompts(provider, requestPrompt, preamble, skillSystemPrompt string)
 	// Codex loads skills natively via Skill(name) — only inline the preamble.
 	if strings.EqualFold(provider, "codex") && strings.TrimSpace(preamble) != "" {
 		finalPrompt = requestPrompt + "\n\n---\n\n" + preamble
+	}
+	// Agy has no --append-system-prompt flag — fold skill and preamble into prompt.
+	if strings.EqualFold(provider, "agy") && strings.TrimSpace(fullSystemPrompt) != "" {
+		finalPrompt = fullSystemPrompt + "\n\n---\n\n" + requestPrompt
 	}
 	return systemPrompt, finalPrompt
 }

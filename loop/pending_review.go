@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -70,7 +71,11 @@ func (l *Loop) parkPendingReview(cook *cookHandle, reason string) error {
 	if err := l.mirrorLegacyOrderFromCanonical(cook.orderID); err != nil {
 		return err
 	}
-	return l.syncPendingReviewProjection()
+	if err := l.syncPendingReviewProjection(); err != nil {
+		return err
+	}
+	l.runOptionalBacklogHook(context.Background(), "review", cook.orderID, reason)
+	return nil
 }
 
 func (l *Loop) writePendingReview() error {

@@ -21,6 +21,14 @@ type Config struct {
 	Agents      AgentsConfig             `toml:"agents"`
 	Runtime     RuntimeConfig            `toml:"runtime"`
 	Server      ServerConfig             `toml:"server"`
+	Worktree    WorktreeConfig           `toml:"worktree"`
+}
+
+// WorktreeConfig controls worktree lifecycle hooks and dependency installation.
+type WorktreeConfig struct {
+	PostCreate     string `toml:"post_create"`
+	PostMerge      string `toml:"post_merge"`
+	SkipDepInstall bool   `toml:"skip_dep_install"`
 }
 
 type AdapterConfig struct {
@@ -53,6 +61,7 @@ type ProviderConfig struct {
 type AgentsConfig struct {
 	Claude ProviderConfig `toml:"claude"`
 	Codex  ProviderConfig `toml:"codex"`
+	Agy    ProviderConfig `toml:"agy"`
 }
 
 // RuntimeConfig controls the default runtime for spawned cook sessions.

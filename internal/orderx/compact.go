@@ -9,14 +9,15 @@ import (
 
 // CompactStage is the scheduler wire format for a stage.
 type CompactStage struct {
-	Do          string                     `json:"do,omitempty"`
-	With        string                     `json:"with,omitempty"`
-	Model       string                     `json:"model,omitempty"`
-	Runtime     string                     `json:"runtime,omitempty"`
-	Prompt      string                     `json:"prompt,omitempty"`
-	ExtraPrompt string                     `json:"extra_prompt,omitempty"`
-	Extra       map[string]json.RawMessage `json:"extra,omitempty"`
-	Group       int                        `json:"group,omitempty"`
+	Do             string                     `json:"do,omitempty"`
+	With           string                     `json:"with,omitempty"`
+	Model          string                     `json:"model,omitempty"`
+	ReasoningLevel string                     `json:"reasoning_level,omitempty"`
+	Runtime        string                     `json:"runtime,omitempty"`
+	Prompt         string                     `json:"prompt,omitempty"`
+	ExtraPrompt    string                     `json:"extra_prompt,omitempty"`
+	Extra          map[string]json.RawMessage `json:"extra,omitempty"`
+	Group          int                        `json:"group,omitempty"`
 }
 
 // CompactOrder is the scheduler wire format for an order.
@@ -76,16 +77,17 @@ func ExpandCompactOrders(compact CompactOrdersFile) (OrdersFile, error) {
 			}
 			do := strings.TrimSpace(stage.Do)
 			stages = append(stages, Stage{
-				TaskKey:     do,
-				Prompt:      stage.Prompt,
-				Skill:       do,
-				Provider:    stage.With,
-				Model:       stage.Model,
-				Runtime:     stage.Runtime,
-				Group:       stage.Group,
-				Status:      StageStatusPending,
-				Extra:       stage.Extra,
-				ExtraPrompt: stage.ExtraPrompt,
+				TaskKey:        do,
+				Prompt:         stage.Prompt,
+				Skill:          do,
+				Provider:       stage.With,
+				Model:          stage.Model,
+				ReasoningLevel: strings.TrimSpace(stage.ReasoningLevel),
+				Runtime:        stage.Runtime,
+				Group:          stage.Group,
+				Status:         StageStatusPending,
+				Extra:          stage.Extra,
+				ExtraPrompt:    stage.ExtraPrompt,
 			})
 		}
 		orders = append(orders, Order{

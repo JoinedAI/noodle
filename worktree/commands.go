@@ -62,6 +62,10 @@ created:
 
 	a.installDeps(wtPath)
 
+	if err := a.runLifecycleHook("post_create", a.PostCreate, name, wtPath); err != nil {
+		return err
+	}
+
 	a.printf("\nWorktree ready: %s (branch: %s)\n", wtPath, name)
 	return nil
 }

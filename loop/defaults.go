@@ -43,6 +43,10 @@ func defaultDependencies(projectDir, runtimeDir, noodleBin string, cfg config.Co
 				Path: cfg.Agents.Codex.Path,
 				Args: cfg.Agents.Codex.Args,
 			},
+			Agy: dispatcher.ProviderConfig{
+				Path: cfg.Agents.Agy.Path,
+				Args: cfg.Agents.Agy.Args,
+			},
 		},
 	})
 	runtimes := map[string]loopruntime.Runtime{
@@ -74,6 +78,9 @@ func defaultDependencies(projectDir, runtimeDir, noodleBin string, cfg config.Co
 	if wtApp != nil {
 		wtApp.CmdPrefix = "noodle worktree"
 		wtApp.Quiet = true
+		wtApp.PostCreate = cfg.Worktree.PostCreate
+		wtApp.PostMerge = cfg.Worktree.PostMerge
+		wtApp.SkipDepInstall = cfg.Worktree.SkipDepInstall
 		wt = wtApp
 	} else {
 		wt = noOpWorktree{}

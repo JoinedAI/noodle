@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -198,14 +199,26 @@ func (d *ProcessDispatcher) startSessionProcess(
 
 // configureStdin sets up stdin handling for the started process. For Claude,
 // creates a controller that owns stdin for live steering and sends the prompt
-// as the first stream-json user message. For other providers (codex), writes
-// the prompt to stdin and closes it.
+// as the first stream-json user message. For Codex, writes plain prompt text
+// to stdin and closes it. For Agy, writes one stream-json user event line to
+// stdin and closes it so the session exits cleanly after completing its turn.
 func (d *ProcessDispatcher) configureStdin(
 	ctx context.Context, process *ProcessHandle, provider, composedPrompt string,
 ) (*claudeController, error) {
-	if stringx.Normalize(provider) == "codex" {
+	switch stringx.Normalize(provider) {
+	case "codex":
 		go func() {
 			_, _ = io.WriteString(process.Stdin(), composedPrompt)
+			_ = process.Stdin().Close()
+		}()
+		return nil, nil
+	case "agy":
+		payload, err := encodeAgyUserMessage(composedPrompt)
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			_, _ = process.Stdin().Write(payload)
 			_ = process.Stdin().Close()
 		}()
 		return nil, nil
@@ -215,6 +228,23 @@ func (d *ProcessDispatcher) configureStdin(
 		return nil, fmt.Errorf("send initial prompt: %w", err)
 	}
 	return controller, nil
+}
+
+func encodeAgyUserMessage(prompt string) ([]byte, error) {
+	msg := struct {
+		Event   string `json:"event"`
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}{
+		Event: "user",
+	}
+	msg.Message.Content = prompt
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return nil, fmt.Errorf("encode agy user message: %w", err)
+	}
+	return append(data, '\n'), nil
 }
 
 // buildCmd constructs an exec.Cmd for the provider. The stamp processor runs
@@ -232,6 +262,11 @@ func (d *ProcessDispatcher) buildCmd(req DispatchRequest, systemPrompt string) (
 	switch provider {
 	case "codex":
 		args := codexBaseArgs(req)
+		args = append(args, extraArgs...)
+		return exec.Command(binary, args...), nil
+
+	case "agy":
+		args := agyBaseArgs(req)
 		args = append(args, extraArgs...)
 		return exec.Command(binary, args...), nil
 
@@ -268,6 +303,14 @@ func (d *ProcessDispatcher) resolveAgentBinary(provider string) string {
 			}
 		}
 		return "codex"
+	case "agy":
+		if path := strings.TrimSpace(d.providerConfigs.Agy.Path); path != "" {
+			candidate := filepath.Join(filex.ExpandHome(path), "agy")
+			if _, err := os.Stat(candidate); err == nil {
+				return candidate
+			}
+		}
+		return "agy"
 	default:
 		if path := strings.TrimSpace(d.providerConfigs.Claude.Path); path != "" {
 			candidate := filepath.Join(filex.ExpandHome(path), "claude")
@@ -283,6 +326,8 @@ func (d *ProcessDispatcher) resolveExtraArgs(provider string) []string {
 	switch stringx.Normalize(provider) {
 	case "codex":
 		return d.providerConfigs.Codex.Args
+	case "agy":
+		return d.providerConfigs.Agy.Args
 	default:
 		return d.providerConfigs.Claude.Args
 	}

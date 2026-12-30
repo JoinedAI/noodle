@@ -260,9 +260,11 @@ func isTimeType(t reflect.Type) bool {
 	return t.PkgPath() == "time" && t.Name() == "Time"
 }
 
+var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
+
 func isRawMessageType(t reflect.Type) bool {
 	t = derefType(t)
-	return t.PkgPath() == "encoding/json" && t.Name() == "RawMessage"
+	return t == rawMessageType || (t.PkgPath() == "encoding/json" && t.Name() == "RawMessage")
 }
 
 func joinPath(parent, child string) string {
