@@ -490,3 +490,21 @@ func TestRegistryParsesCodexItemUpdatedAndTurnFailed(t *testing.T) {
 		t.Fatalf("turn.failed event = %#v, want EventError with message", events[0])
 	}
 }
+
+func TestCodexAdapterParsesTurnCompletedUsage(t *testing.T) {
+	adapter := CodexAdapter{}
+	line := `{"type":"turn.completed","usage":{"input_tokens":1552474,"cached_input_tokens":1493959,"output_tokens":8939},"_ts":"2026-12-30T18:10:00Z"}`
+	events, err := adapter.Parse([]byte(line))
+	if err != nil {
+		t.Fatalf("Parse(turn.completed): %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("event count = %d, want 1", len(events))
+	}
+	if events[0].Type != EventResult {
+		t.Fatalf("event type = %q, want result", events[0].Type)
+	}
+	if events[0].TokensIn != 1552474 || events[0].TokensOut != 8939 {
+		t.Fatalf("tokens = (%d, %d), want (1552474, 8939)", events[0].TokensIn, events[0].TokensOut)
+	}
+}

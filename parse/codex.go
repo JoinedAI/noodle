@@ -16,6 +16,12 @@ type codexEnvelope struct {
 	Item      json.RawMessage `json:"item"`
 	Error     json.RawMessage `json:"error"`
 	Message   string          `json:"message"`
+	Usage     *codexUsage     `json:"usage"`
+}
+
+type codexUsage struct {
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
 }
 
 type codexResponseItem struct {
@@ -94,11 +100,16 @@ func (CodexAdapter) Parse(line []byte) ([]CanonicalEvent, error) {
 		// Streaming progress update; item.completed carries the final payload.
 		return nil, nil
 	case "turn.completed":
-		return []CanonicalEvent{{
+		ev := CanonicalEvent{
 			Type:      EventResult,
 			Message:   "turn complete",
 			Timestamp: ts,
-		}}, nil
+		}
+		if envelope.Usage != nil {
+			ev.TokensIn = envelope.Usage.InputTokens
+			ev.TokensOut = envelope.Usage.OutputTokens
+		}
+		return []CanonicalEvent{ev}, nil
 	case "turn.failed", "error":
 		msg := stringx.FirstNonEmpty(
 			extractFlexibleMessage(envelope.Error),

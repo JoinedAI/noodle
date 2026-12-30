@@ -353,6 +353,67 @@ func TestProcessSessionCostAccumulation(t *testing.T) {
 	}
 }
 
+func TestProcessSessionClaudeCumulativeCostDeltas(t *testing.T) {
+	runtimeDir := filepath.Join(t.TempDir(), ".noodle")
+	writer, err := event.NewEventWriter(runtimeDir, "session-claude")
+	if err != nil {
+		t.Fatalf("new event writer: %v", err)
+	}
+	cmd := exec.Command("echo", "noop")
+	process, err := StartProcess(cmd)
+	if err != nil {
+		t.Fatalf("StartProcess: %v", err)
+	}
+	<-process.Done()
+
+	session := newProcessSession(processSessionConfig{
+		id:            "session-claude",
+		process:       process,
+		eventWriter:   writer,
+		canonicalPath: filepath.Join(t.TempDir(), "canonical.ndjson"),
+		stampedPath:   filepath.Join(t.TempDir(), "raw.ndjson"),
+	})
+
+	for i, cost := range []float64{0.50, 1.25, 2.10, 0.30} {
+		session.consumeCanonicalLine(marshalCanonical(t, parse.CanonicalEvent{
+			Provider:  "claude",
+			Type:      parse.EventResult,
+			CostUSD:   cost,
+			TokensIn:  10,
+			TokensOut: 100,
+			Timestamp: time.Date(2026, 12, 30, 0, 0, i, 0, time.UTC),
+		}), nil)
+	}
+
+	// Cumulative 0.50 -> 1.25 (+0.75) -> 2.10 (+0.85), then reset 0.30 (+0.30) = 2.40.
+	if got := session.TotalCost(); got < 2.3999 || got > 2.4001 {
+		t.Fatalf("TotalCost = %f, want 2.40", got)
+	}
+
+	reader := event.NewEventReader(runtimeDir)
+	records, err := reader.ReadSession("session-claude", event.EventFilter{
+		Types: map[event.EventType]struct{}{event.EventCost: {}},
+	})
+	if err != nil {
+		t.Fatalf("read cost events: %v", err)
+	}
+	wantDeltas := []float64{0.50, 0.75, 0.85, 0.30}
+	if len(records) != len(wantDeltas) {
+		t.Fatalf("cost events = %d, want %d", len(records), len(wantDeltas))
+	}
+	for i, want := range wantDeltas {
+		var payload struct {
+			CostUSD float64 `json:"cost_usd"`
+		}
+		if err := json.Unmarshal(records[i].Payload, &payload); err != nil {
+			t.Fatalf("unmarshal cost event %d: %v", i, err)
+		}
+		if payload.CostUSD < want-0.0001 || payload.CostUSD > want+0.0001 {
+			t.Fatalf("event %d cost delta = %f, want %f", i, payload.CostUSD, want)
+		}
+	}
+}
+
 func TestProcessSessionEmitsPromptOnInit(t *testing.T) {
 	runtimeDir := filepath.Join(t.TempDir(), ".noodle")
 	writer, err := event.NewEventWriter(runtimeDir, "session-a")

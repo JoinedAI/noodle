@@ -53,6 +53,7 @@ func (r *CanonicalClaimsReader) ReadSession(sessionID string) (SessionClaims, er
 	defer file.Close()
 
 	claims := SessionClaims{SessionID: sessionID}
+	var lastClaudeCost float64
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 64*1024), r.maxLineBytes)
 
@@ -83,7 +84,23 @@ func (r *CanonicalClaimsReader) ReadSession(sessionID string) (SessionClaims, er
 				claims.LastAction = message
 			}
 		case parse.EventResult:
-			claims.TotalCostUSD += event.CostUSD
+			provider := strings.TrimSpace(event.Provider)
+			if provider == "" {
+				provider = claims.Provider
+			}
+			if strings.EqualFold(provider, "claude") {
+				// Claude Code's result.total_cost_usd is cumulative across turns.
+				if event.CostUSD > 0 {
+					delta := event.CostUSD - lastClaudeCost
+					if delta < 0 {
+						delta = event.CostUSD
+					}
+					lastClaudeCost = event.CostUSD
+					claims.TotalCostUSD += delta
+				}
+			} else {
+				claims.TotalCostUSD += event.CostUSD
+			}
 			claims.TokensIn += event.TokensIn
 			claims.TokensOut += event.TokensOut
 			claims.Completed = true

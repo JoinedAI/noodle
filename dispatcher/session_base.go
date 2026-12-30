@@ -37,6 +37,7 @@ type sessionBase struct {
 	status         string
 	outcome        SessionOutcome
 	costUSD        float64
+	lastClaudeCost float64
 	done           chan struct{}
 	doneOnce       sync.Once
 	events         chan SessionEvent
@@ -107,6 +108,28 @@ func (s *sessionBase) TotalCost() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.costUSD
+}
+
+// recordCostUSD updates cumulative session cost and returns the incremental delta
+// for this event. Claude Code reports cumulative total_cost_usd on every result
+// event across turns, whereas other providers report per-event cost.
+func (s *sessionBase) recordCostUSD(provider string, reported float64) float64 {
+	if reported <= 0 {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.EqualFold(strings.TrimSpace(provider), "claude") {
+		delta := reported - s.lastClaudeCost
+		if delta < 0 {
+			delta = reported
+		}
+		s.lastClaudeCost = reported
+		s.costUSD += delta
+		return delta
+	}
+	s.costUSD += reported
+	return reported
 }
 
 // --- Publishing ---
@@ -348,11 +371,7 @@ func (s *sessionBase) consumeCanonicalLine(line []byte, hook canonicalLineHook) 
 		hook(ce)
 	}
 
-	if ce.CostUSD > 0 {
-		s.mu.Lock()
-		s.costUSD += ce.CostUSD
-		s.mu.Unlock()
-	}
+	costDelta := s.recordCostUSD(ce.Provider, ce.CostUSD)
 
 	message := strings.TrimSpace(ce.Message)
 	if message == "" {
@@ -363,15 +382,17 @@ func (s *sessionBase) consumeCanonicalLine(line []byte, hook canonicalLineHook) 
 		Type:      string(ce.Type),
 		Message:   message,
 		Timestamp: ce.Timestamp,
-		CostUSD:   ce.CostUSD,
+		CostUSD:   costDelta,
 		TokensIn:  ce.TokensIn,
 		TokensOut: ce.TokensOut,
 	})
 
 	publishSpawned := !(ce.Type == parse.EventInit && s.promptLogged)
+	eventCE := ce
+	eventCE.CostUSD = costDelta
 
 	if s.eventWriter != nil && publishSpawned {
-		if record, ok := eventFromCanonical(s.id, ce); ok {
+		if record, ok := eventFromCanonical(s.id, eventCE); ok {
 			if err := s.eventWriter.Append(context.Background(), record); err != nil {
 				s.publish(SessionEvent{
 					Type:      "warning",
@@ -383,7 +404,7 @@ func (s *sessionBase) consumeCanonicalLine(line []byte, hook canonicalLineHook) 
 	}
 
 	if s.sink != nil && publishSpawned {
-		if ev, ok := FormatEventLine(s.id, ce); ok {
+		if ev, ok := FormatEventLine(s.id, eventCE); ok {
 			s.sink.PublishSessionEvent(s.id, ev)
 		}
 	}

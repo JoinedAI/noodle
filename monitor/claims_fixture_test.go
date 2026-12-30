@@ -221,3 +221,35 @@ func TestReadSessionErrorWithResultSetsCompleted(t *testing.T) {
 		t.Fatal("expected completed=true when result event is present")
 	}
 }
+
+func TestReadSessionClaudeCumulativeCostDeltas(t *testing.T) {
+	runtimeDir := t.TempDir()
+	sessionID := "schedule-multi"
+	sessionPath := filepath.Join(runtimeDir, "sessions", sessionID)
+	if err := os.MkdirAll(sessionPath, 0o755); err != nil {
+		t.Fatalf("mkdir session path: %v", err)
+	}
+
+	canonical := strings.Join([]string{
+		`{"provider":"claude","type":"init","message":"started","timestamp":"2026-12-30T15:00:00Z"}`,
+		`{"provider":"claude","type":"result","message":"turn complete","timestamp":"2026-12-30T15:01:00Z","cost_usd":0.93,"tokens_in":14,"tokens_out":4245}`,
+		`{"provider":"claude","type":"result","message":"turn complete","timestamp":"2026-12-30T15:02:00Z","cost_usd":1.35,"tokens_in":14,"tokens_out":5634}`,
+		`{"provider":"claude","type":"result","message":"turn complete","timestamp":"2026-12-30T15:03:00Z","cost_usd":1.55,"tokens_in":8,"tokens_out":1653}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(sessionPath, "canonical.ndjson"), []byte(canonical), 0o644); err != nil {
+		t.Fatalf("write canonical events: %v", err)
+	}
+
+	reader := NewCanonicalClaimsReader(runtimeDir)
+	claims, err := reader.ReadSession(sessionID)
+	if err != nil {
+		t.Fatalf("read session claims: %v", err)
+	}
+	if claims.TotalCostUSD < 1.5499 || claims.TotalCostUSD > 1.5501 {
+		t.Fatalf("TotalCostUSD = %f, want 1.55", claims.TotalCostUSD)
+	}
+	if claims.TokensIn != 36 || claims.TokensOut != 11532 {
+		t.Fatalf("tokens = (%d, %d), want (36, 11532)", claims.TokensIn, claims.TokensOut)
+	}
+}
