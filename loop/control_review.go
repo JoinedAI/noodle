@@ -49,6 +49,7 @@ func (l *Loop) controlMerge(orderID string) error {
 		if err := l.advanceAndPersist(context.Background(), cook); err != nil {
 			return err
 		}
+		l.cleanupCookWorktree(cook)
 	} else {
 		if l.mergeQueue == nil {
 			if err := l.mergeCookWorktree(context.Background(), cook); err != nil {

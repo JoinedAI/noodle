@@ -425,8 +425,10 @@ func reduceSchedulePromoted(current state.State, event ingest.StateEvent) (state
 	if orderID == "" {
 		return current, nil, nil
 	}
-	// Reject if order already exists.
-	if _, exists := current.Orders[orderID]; exists {
+	// Reject if a non-terminal order with this ID already exists.
+	// Terminal orders (completed, cancelled, failed) may be replaced when
+	// re-scheduled under the same ticket/order ID (e.g. plan -> execute or retry).
+	if existing, exists := current.Orders[orderID]; exists && !existing.Status.IsTerminal() {
 		return current, nil, nil
 	}
 

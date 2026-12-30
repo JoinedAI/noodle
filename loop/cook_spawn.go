@@ -54,10 +54,25 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 	}
 
 	name := cookBaseName(cand.OrderID, cand.StageIndex, stage.TaskKey)
+	isHandoff := false
+	if isQualityStage(stage.TaskKey, stage.Skill) {
+		if handoff := l.handoffWorktreeForQuality(cand.OrderID, cand.StageIndex); handoff != "" {
+			name = handoff
+			isHandoff = true
+		}
+	}
 
 	created, err := l.ensureWorktree(name)
 	if err != nil {
 		return fmt.Errorf("create worktree %s: %w", name, err)
+	}
+	if !isHandoff && opts.attempt == 0 {
+		refreshed, refreshErr := l.refreshStaleCleanWorktree(name)
+		if refreshErr != nil {
+			l.logger.Warn("refresh stale worktree failed", "worktree", name, "error", refreshErr)
+		} else if refreshed {
+			created = true
+		}
 	}
 
 	// Guard: only one cook may use a worktree at a time.
@@ -69,7 +84,11 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 
 	resumePrompt := opts.resume
 	worktreePath := l.worktreePath(name)
-	if !created {
+	if isHandoff {
+		if hint := qualityHandoffContext(worktreePath, name); hint != "" {
+			resumePrompt = stringx.JoinNonEmpty("\n\n", hint, resumePrompt)
+		}
+	} else if !created {
 		if opts.attempt > 0 {
 			resetWorktreeState(worktreePath)
 		}

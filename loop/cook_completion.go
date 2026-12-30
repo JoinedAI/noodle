@@ -131,6 +131,9 @@ func (l *Loop) handleCompletion(ctx context.Context, cook *cookHandle, resultSta
 		if err != nil {
 			return l.failStage(ctx, cook, fmt.Sprintf("merge check: %v", err))
 		}
+		if canMerge && l.hasNextQualityStage(cook.orderID, cook.stageIndex) {
+			return l.deferMergeForQuality(ctx, cook, msg)
+		}
 		gate := mode.ModeGate{}
 		canAutoMerge := gate.CanAutoMerge(l.canonical.Mode)
 		if canMerge && !canAutoMerge {
@@ -204,12 +207,6 @@ func (l *Loop) completeWithMerge(ctx context.Context, cook *cookHandle, msg *str
 	}); err != nil {
 		return err
 	}
-	return l.advanceAndPersist(ctx, cook, msg)
-}
-
-// completeWithoutMerge handles a successful non-mergeable stage (e.g. review)
-// by advancing directly without merge.
-func (l *Loop) completeWithoutMerge(ctx context.Context, cook *cookHandle, msg *string) error {
 	return l.advanceAndPersist(ctx, cook, msg)
 }
 
@@ -342,10 +339,12 @@ func (l *Loop) advanceAndPersist(ctx context.Context, cook *cookHandle, message 
 				l.logger.Warn("schedule bootstrap completed but schedule skill is still missing")
 			}
 		}
-		// Final stage of a non-failing order — fire adapter "done".
-		if _, err := l.deps.Adapter.Run(ctx, "backlog", "done", adapter.RunOptions{Args: []string{cook.orderID}}); err != nil {
-			if !isMissingAdapter(err) {
-				return err
+		// Final stage of a non-failing order — fire adapter "done" unless plan-only.
+		if l.shouldCloseBacklogOnComplete(cook.orderID) {
+			if _, err := l.deps.Adapter.Run(ctx, "backlog", "done", adapter.RunOptions{Args: []string{cook.orderID}}); err != nil {
+				if !isMissingAdapter(err) {
+					return err
+				}
 			}
 		}
 	}

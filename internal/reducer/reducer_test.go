@@ -802,6 +802,62 @@ func TestSchedulePromotedRejectsDuplicate(t *testing.T) {
 	}
 }
 
+func TestSchedulePromotedReplacesTerminalOrder(t *testing.T) {
+	ts := fixtureTime()
+	for _, terminalStatus := range []state.OrderLifecycleStatus{
+		state.OrderCompleted,
+		state.OrderCancelled,
+		state.OrderFailed,
+	} {
+		t.Run(string(terminalStatus), func(t *testing.T) {
+			current := state.State{
+				Orders: map[string]state.OrderNode{
+					"JOI-3": {
+						OrderID: "JOI-3",
+						Status:  terminalStatus,
+						Stages: []state.StageNode{{
+							StageIndex: 0,
+							TaskKey:    "plan",
+							Status:     state.StageCompleted,
+							Attempts: []state.AttemptNode{{
+								AttemptID:    "old-attempt",
+								SessionID:    "old-session",
+								WorktreeName: "joi-3-0-plan",
+							}},
+						}},
+					},
+				},
+			}
+
+			event := mustStateEvent(64, ingest.EventSchedulePromoted, map[string]any{
+				"order_id": "JOI-3",
+				"stages": []map[string]any{
+					{"task_key": "execute", "skill": "execute"},
+					{"task_key": "quality", "skill": "quality"},
+				},
+			}, ts)
+
+			next, _, err := Reduce(current, event)
+			if err != nil {
+				t.Fatalf("reduce: %v", err)
+			}
+			order, ok := next.Orders["JOI-3"]
+			if !ok {
+				t.Fatal("re-promoted order missing")
+			}
+			if order.Status != state.OrderPending {
+				t.Fatalf("status = %q, want pending", order.Status)
+			}
+			if len(order.Stages) != 2 || order.Stages[0].TaskKey != "execute" {
+				t.Fatalf("stages = %#v, want [execute, quality]", order.Stages)
+			}
+			if len(order.Stages[0].Attempts) != 0 {
+				t.Fatalf("stale attempts leaked onto re-promoted order: %#v", order.Stages[0].Attempts)
+			}
+		})
+	}
+}
+
 func TestSchedulePromotedEmptyOrderID(t *testing.T) {
 	ts := fixtureTime()
 	current := state.State{}

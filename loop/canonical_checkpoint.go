@@ -278,19 +278,22 @@ func (l *Loop) syncCanonicalOrderFromLegacy(order Order) {
 }
 
 func (l *Loop) syncCanonicalOrderFromLegacyAt(order Order, sequence int) {
-	if _, exists := l.canonical.Orders[order.ID]; !exists {
+	existing, exists := l.canonical.Orders[order.ID]
+	repromotingTerminal := exists && existing.Status.IsTerminal() && legacyOrderStatusToCanonical(order.Status) == state.OrderActive
+	if !exists || repromotingTerminal {
 		stages := make([]map[string]any, 0, len(order.Stages))
 		for i, stage := range order.Stages {
 			stages = append(stages, map[string]any{
-				"stage_index": i,
-				"status":      legacyStageStatusToCanonical(stage.Status),
-				"task_key":    strings.TrimSpace(stage.TaskKey),
-				"prompt":      strings.TrimSpace(stage.Prompt),
-				"skill":       stage.Skill,
-				"provider":    strings.TrimSpace(stage.Provider),
-				"model":       strings.TrimSpace(stage.Model),
-				"runtime":     nonEmpty(stage.Runtime, "process"),
-				"group":       stage.Group,
+				"stage_index":     i,
+				"status":          legacyStageStatusToCanonical(stage.Status),
+				"task_key":        strings.TrimSpace(stage.TaskKey),
+				"prompt":          strings.TrimSpace(stage.Prompt),
+				"skill":           stage.Skill,
+				"provider":        strings.TrimSpace(stage.Provider),
+				"model":           strings.TrimSpace(stage.Model),
+				"reasoning_level": strings.TrimSpace(stage.ReasoningLevel),
+				"runtime":         nonEmpty(stage.Runtime, "process"),
+				"group":           stage.Group,
 			})
 		}
 		l.emitEvent(ingest.EventSchedulePromoted, map[string]any{
