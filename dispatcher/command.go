@@ -110,11 +110,27 @@ func resolveTemplateVars(tmpl string, vars map[string]string) string {
 	return result
 }
 
+// strippedAgentEnvKeys prevents spawned headless CLIs (claude, codex, agy)
+// from accidentally inheriting direct LLM API keys from a developer shell or
+// direnv (.env.local) and billing API credits instead of CLI subscription auth.
+func isStrippedAgentEnvKey(key string) bool {
+	switch strings.ToUpper(strings.TrimSpace(key)) {
+	case "CLAUDECODE",
+		"ANTHROPIC_API_KEY",
+		"OPENAI_API_KEY",
+		"GEMINI_API_KEY",
+		"GOOGLE_API_KEY":
+		return true
+	default:
+		return false
+	}
+}
+
 func buildDispatchEnv(req DispatchRequest) []string {
 	env := make([]string, 0, len(os.Environ())+len(req.EnvVars)+4)
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if strings.EqualFold(key, "CLAUDECODE") {
+		if isStrippedAgentEnvKey(key) {
 			continue
 		}
 		env = append(env, entry)
