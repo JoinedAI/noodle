@@ -41,12 +41,26 @@ function ReviewReport({ review }: { review: PendingReviewItem }) {
 }
 
 function ReviewActions({ review }: { review: PendingReviewItem }) {
-  const { mutate: send, isPending } = useSendControl();
+  const { mutate: send, isPending, error, reset } = useSendControl();
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [activeAction, setActiveAction] = useState<"merge" | "reject" | "request-changes" | null>(
+    null,
+  );
+
+  function dispatch(
+    action: "merge" | "reject" | "request-changes",
+    payload: Parameters<typeof send>[0],
+  ) {
+    reset?.();
+    setActiveAction(action);
+    send(payload, {
+      onSettled: () => setActiveAction(null),
+    });
+  }
 
   function handleMerge() {
-    send({ action: "merge", order_id: review.order_id });
+    dispatch("merge", { action: "merge", order_id: review.order_id });
   }
 
   function handleRequestChanges() {
@@ -55,18 +69,23 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
       return;
     }
     if (feedback.trim()) {
-      send({ action: "request-changes", order_id: review.order_id, prompt: feedback });
+      dispatch("request-changes", {
+        action: "request-changes",
+        order_id: review.order_id,
+        prompt: feedback,
+      });
       setShowFeedback(false);
       setFeedback("");
     }
   }
 
   function handleReject() {
-    send({ action: "reject", order_id: review.order_id });
+    dispatch("reject", { action: "reject", order_id: review.order_id });
   }
 
+  const busy = isPending || activeAction !== null;
   let requestChangesLabel = "Request Changes";
-  if (isPending) {
+  if (activeAction === "request-changes") {
     requestChangesLabel = "Sending…";
   } else if (showFeedback) {
     requestChangesLabel = "Send";
@@ -100,6 +119,22 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
       <div style={{ flex: 1 }} />
 
       <div className="review-action-footer">
+        {error && (
+          <div
+            role="alert"
+            style={{
+              padding: "8px 10px",
+              borderLeft: "2px solid var(--color-red)",
+              background: "rgba(239, 68, 68, 0.08)",
+              color: "var(--color-red)",
+              fontFamily: "var(--font-mono)",
+              fontSize: 11,
+              wordBreak: "break-word",
+            }}
+          >
+            {error.message}
+          </div>
+        )}
         {showFeedback && (
           <input
             type="text"
@@ -122,16 +157,16 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
           type="button"
           className="review-action-btn review-action-primary"
           onClick={handleMerge}
-          disabled={isPending}
+          disabled={busy}
         >
-          {isPending ? "Merging…" : "Approve & Merge"}
+          {activeAction === "merge" ? "Merging…" : "Approve & Merge"}
         </button>
         <div className="review-action-row">
           <button
             type="button"
             className="review-action-btn review-action-outline"
             onClick={handleRequestChanges}
-            disabled={isPending}
+            disabled={busy}
           >
             {requestChangesLabel}
           </button>
@@ -139,9 +174,9 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
             type="button"
             className="review-action-btn review-action-danger"
             onClick={handleReject}
-            disabled={isPending}
+            disabled={busy}
           >
-            {isPending ? "Dismissing…" : "Dismiss Order"}
+            {activeAction === "reject" ? "Dismissing…" : "Dismiss Order"}
           </button>
         </div>
       </div>

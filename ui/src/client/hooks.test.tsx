@@ -107,6 +107,25 @@ describe("useSendControl", () => {
     expect(mockSendWSControl).toHaveBeenCalledTimes(1);
     expect(mockSendControl).toHaveBeenCalledTimes(1);
   });
+
+  it("throws backend error message when ack status is error", async () => {
+    mockSendWSControl.mockResolvedValue({
+      id: "ack-err",
+      action: "advance",
+      status: "error",
+      message: 'order "JOI-10" not found',
+      at: new Date().toISOString(),
+    });
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSendControl(), {
+      wrapper: makeWrapper(queryClient),
+    });
+
+    await expect(
+      result.current.mutateAsync({ action: "advance", order_id: "JOI-10" }),
+    ).rejects.toThrow('order "JOI-10" not found');
+  });
 });
 
 describe("useActiveChannel", () => {

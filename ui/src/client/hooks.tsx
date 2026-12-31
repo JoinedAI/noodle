@@ -130,11 +130,16 @@ export function useSendControl() {
         ...cmd,
         id: cmd.id ?? `ui-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       };
+      let ack: ControlAck;
       try {
-        return await sendWSControl(cmdWithID);
+        ack = await sendWSControl(cmdWithID);
       } catch {
-        return sendControl(cmdWithID);
+        ack = await sendControl(cmdWithID);
       }
+      if (ack.status === "error") {
+        throw new Error(ack.message || `Control action "${cmd.action}" failed`);
+      }
+      return ack;
     },
     onSuccess: () => {
       // When WS is connected, snapshot pushes are authoritative and arrive

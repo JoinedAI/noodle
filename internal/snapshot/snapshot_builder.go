@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/poteto/noodle/event"
@@ -56,12 +57,32 @@ func LoadSnapshot(runtimeDir string, now time.Time, state loop.LoopState) (Snaps
 	}
 
 	for _, item := range state.RecentHistory {
+		displayName := strings.TrimSpace(item.DisplayName)
+		if displayName == "" {
+			displayName = item.SessionID
+		}
+		var remoteHost string
+		if rt := stringx.Normalize(item.Runtime); rt != "" && rt != "process" {
+			remoteHost = rt
+		}
+		var durationSeconds int64
+		if item.Provider != "" || item.Model != "" || item.DisplayName != "" || item.TotalCostUSD > 0 {
+			durationSeconds = item.DurationS
+		}
 		session := Session{
-			ID:           item.SessionID,
-			DisplayName:  item.SessionID,
-			Status:       stringx.Normalize(item.Status),
-			LastActivity: item.CompletedAt,
-			TaskKey:      item.TaskKey,
+			ID:              item.SessionID,
+			DisplayName:     displayName,
+			Status:          stringx.Normalize(item.Status),
+			Runtime:         item.Runtime,
+			Provider:        item.Provider,
+			Model:           item.Model,
+			TotalCostUSD:    item.TotalCostUSD,
+			DurationSeconds: durationSeconds,
+			LastActivity:    item.CompletedAt,
+			RemoteHost:      remoteHost,
+			WorktreeName:    item.WorktreeName,
+			TaskKey:         item.TaskKey,
+			Title:           item.Title,
 		}
 		sessions = append(sessions, session)
 		recent = append(recent, session)

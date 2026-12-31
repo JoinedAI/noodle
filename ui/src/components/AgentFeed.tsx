@@ -64,7 +64,7 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
   const { data: snapshot } = useSuspenseSnapshot();
   const initialEvents = snapshot.events_by_session[sessionId];
   const { data: events = [] } = useSessionEvents(sessionId, initialEvents);
-  const { mutate: send, isPending: isControlPending } = useSendControl();
+  const { mutate: send, isPending: isControlPending, error: controlError, reset: resetControl } = useSendControl();
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -79,6 +79,7 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
 
   const session = snapshot.sessions.find((s) => s.id === sessionId);
   const activeSession = snapshot.active.find((s) => s.id === sessionId && s.status === "running");
+  const isSessionRunning = Boolean(activeSession);
   const isSessionThinking =
     snapshot.loop_state === "running" && Boolean(activeSession?.current_action?.trim());
   const pendingReview = snapshot.pending_reviews?.find((r) => r.session_id === sessionId);
@@ -112,13 +113,27 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
     send({ action: "stop", name: sessionId });
   }
 
-  // Find the order_id for this session by matching session_id on stages.
-  const orderForSession = snapshot.orders.find((o) =>
-    o.stages.some((s) => s.session_id === sessionId),
+  // Find a non-terminal, advanceable order matching this session so "Mark Complete"
+  // never appears on already-completed, cancelled, or failed orders.
+  const orderForSession = snapshot.orders.find(
+    (o) =>
+      o.status !== "completed" &&
+      o.status !== "cancelled" &&
+      o.status !== "failed" &&
+      o.stages.some((s) => s.session_id === sessionId) &&
+      o.stages.some(
+        (s) =>
+          s.status === "active" ||
+          s.status === "running" ||
+          s.status === "dispatching" ||
+          s.status === "pending" ||
+          s.status === "review",
+      ),
   );
 
   function handleForceComplete() {
     if (orderForSession) {
+      resetControl();
       send({ action: "advance", order_id: orderForSession.id });
     }
   }
@@ -152,6 +167,23 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
 
       {pendingReview && <ReviewBanner review={pendingReview} />}
 
+      {controlError && (
+        <div
+          role="alert"
+          style={{
+            margin: "0 16px 8px",
+            padding: "8px 12px",
+            borderLeft: "2px solid var(--color-red)",
+            background: "rgba(239, 68, 68, 0.08)",
+            color: "var(--color-red)",
+            fontFamily: "var(--font-mono)",
+            fontSize: 12,
+          }}
+        >
+          {controlError.message}
+        </div>
+      )}
+
       <div className="input-area">
         <div className="input-label">
           {isSessionThinking ? (
@@ -163,8 +195,10 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
               </span>
               Thinking…
             </>
-          ) : (
+          ) : isSessionRunning ? (
             "Steer this agent..."
+          ) : (
+            "Session completed — read-only transcript"
           )}
         </div>
         <div className="input-row">
@@ -177,7 +211,8 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
                 resizeTextarea();
               }}
               onKeyDown={handleKeyDown}
-              placeholder="Enter instructions or critique..."
+              placeholder={isSessionRunning ? "Enter instructions or critique..." : "Session has ended"}
+              disabled={!isSessionRunning}
               rows={1}
               aria-label="Agent instructions"
             />
@@ -215,7 +250,7 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
               type="button"
               className="btn-submit"
               onClick={handleSubmit}
-              disabled={isControlPending || !input.trim()}
+              disabled={isControlPending || !isSessionRunning || !input.trim()}
             >
               Send
             </button>

@@ -5,7 +5,7 @@ import { chooseNewerSnapshot } from "./snapshot-freshness";
 
 const SNAPSHOT_KEY = ["snapshot"] as const;
 const RECONNECT_DELAY_MS = 2000;
-const CONTROL_ACK_TIMEOUT_MS = 1500;
+const CONTROL_ACK_TIMEOUT_MS = 35000;
 
 export type WSStatus = "connected" | "connecting" | "disconnected";
 

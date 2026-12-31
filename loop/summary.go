@@ -109,13 +109,24 @@ func (l *Loop) trackCookCompleted(cook *cookHandle, result StageResult) {
 	if !cook.startedAt.IsZero() && completedAt.After(cook.startedAt) {
 		duration = int64(completedAt.Sub(cook.startedAt).Seconds())
 	}
+	var totalCost float64
+	if cook.session != nil {
+		totalCost = cook.session.TotalCost()
+	}
 	item := mise.HistoryItem{
-		SessionID:   strings.TrimSpace(result.SessionID),
-		OrderID:     cook.orderID,
-		TaskKey:     taskKey,
-		Status:      string(result.Status),
-		DurationS:   duration,
-		CompletedAt: completedAt.UTC(),
+		SessionID:    strings.TrimSpace(result.SessionID),
+		OrderID:      cook.orderID,
+		TaskKey:      taskKey,
+		DisplayName:  strings.TrimSpace(cook.displayName),
+		Provider:     strings.TrimSpace(cook.stage.Provider),
+		Model:        strings.TrimSpace(cook.stage.Model),
+		Runtime:      runtimeName,
+		WorktreeName: strings.TrimSpace(cook.worktreeName),
+		Title:        strings.TrimSpace(cook.orderTitle),
+		TotalCostUSD: totalCost,
+		Status:       string(result.Status),
+		DurationS:    duration,
+		CompletedAt:  completedAt.UTC(),
 	}
 	l.recentHistory = append(l.recentHistory, item)
 	if len(l.recentHistory) > recentHistoryLimit {

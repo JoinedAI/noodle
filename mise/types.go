@@ -21,12 +21,19 @@ type ResourceSnapshot struct {
 }
 
 type HistoryItem struct {
-	SessionID   string    `json:"session_id"`
-	OrderID     string    `json:"order_id,omitempty"`
-	TaskKey     string    `json:"task_key,omitempty"`
-	Status      string    `json:"status"`
-	DurationS   int64     `json:"duration_s"`
-	CompletedAt time.Time `json:"completed_at"`
+	SessionID    string    `json:"session_id"`
+	OrderID      string    `json:"order_id,omitempty"`
+	TaskKey      string    `json:"task_key,omitempty"`
+	DisplayName  string    `json:"display_name,omitempty"`
+	Provider     string    `json:"provider,omitempty"`
+	Model        string    `json:"model,omitempty"`
+	Runtime      string    `json:"runtime,omitempty"`
+	WorktreeName string    `json:"worktree_name,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	TotalCostUSD float64   `json:"total_cost_usd,omitempty"`
+	Status       string    `json:"status"`
+	DurationS    int64     `json:"duration_s"`
+	CompletedAt  time.Time `json:"completed_at"`
 }
 
 type RoutingSnapshot struct {

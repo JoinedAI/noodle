@@ -34,6 +34,7 @@ type Options struct {
 	LoopStateProvider LoopStateProvider
 	Warnings          []string
 	Broker            *SessionEventBroker
+	WaitForAck        bool // wait for loop's real ControlAck in control-ack.ndjson before replying
 }
 
 type LoopStateProvider interface {
@@ -50,6 +51,7 @@ type Server struct {
 	config     config.Config
 	provider   LoopStateProvider
 	warnings   []string
+	waitForAck bool
 	ready      chan struct{}
 }
 
@@ -85,6 +87,7 @@ func New(opts Options) *Server {
 		config:     cfg,
 		provider:   opts.LoopStateProvider,
 		warnings:   opts.Warnings,
+		waitForAck: opts.WaitForAck,
 		ready:      make(chan struct{}),
 	}
 
@@ -232,7 +235,7 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.processControl(req)
+	result, err := s.processControl(r.Context(), req)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -240,8 +243,10 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-// processControl validates and appends a control command. Shared by REST and WS.
-func (s *Server) processControl(req controlRequest) (loop.ControlAck, error) {
+// processControl validates and appends a control command. When WaitForAck is
+// enabled (live server), it waits for the loop's real ControlAck so the UI
+// displays real progress and surfaces execution errors accurately.
+func (s *Server) processControl(ctx context.Context, req controlRequest) (loop.ControlAck, error) {
 	action := strings.TrimSpace(req.Action)
 	if action == "" {
 		return loop.ControlAck{}, fmt.Errorf("control action missing")
@@ -260,12 +265,60 @@ func (s *Server) processControl(req controlRequest) (loop.ControlAck, error) {
 		return loop.ControlAck{}, err
 	}
 
+	if s.waitForAck {
+		if ack, ok := s.waitForControlAck(ctx, cmd.ID); ok {
+			return ack, nil
+		}
+	}
+
 	return loop.ControlAck{
 		ID:     cmd.ID,
 		Action: cmd.Action,
 		Status: "ok",
 		At:     cmd.At,
 	}, nil
+}
+
+func (s *Server) waitForControlAck(ctx context.Context, cmdID string) (loop.ControlAck, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	ackPath := filepath.Join(s.runtimeDir, "control-ack.ndjson")
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		if ack, found := findControlAck(ackPath, cmdID); found {
+			return ack, true
+		}
+		select {
+		case <-waitCtx.Done():
+			return loop.ControlAck{}, false
+		case <-ticker.C:
+		}
+	}
+}
+
+func findControlAck(path, cmdID string) (loop.ControlAck, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return loop.ControlAck{}, false
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" || !strings.Contains(line, cmdID) {
+			continue
+		}
+		var ack loop.ControlAck
+		if json.Unmarshal([]byte(line), &ack) == nil && ack.ID == cmdID {
+			return ack, true
+		}
+	}
+	return loop.ControlAck{}, false
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {

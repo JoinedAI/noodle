@@ -125,15 +125,20 @@ func (c *wsClient) readPump(s *Server) {
 			if json.Unmarshal(raw, &ctrl) != nil {
 				continue
 			}
-			result, err := s.processControl(ctrl.Data)
-			var resp map[string]any
-			if err != nil {
-				resp = map[string]any{"type": "control_error", "error": err.Error()}
-			} else {
-				resp = map[string]any{"type": "control_ack", "data": result}
-			}
-			ack, _ := json.Marshal(resp)
-			c.Send(ack)
+			go func(req controlRequest) {
+				result, err := s.processControl(context.Background(), req)
+				if err != nil {
+					result = loop.ControlAck{
+						ID:      req.ID,
+						Action:  req.Action,
+						Status:  "error",
+						Message: err.Error(),
+						At:      s.now().UTC(),
+					}
+				}
+				ack, _ := json.Marshal(map[string]any{"type": "control_ack", "data": result})
+				c.Send(ack)
+			}(ctrl.Data)
 		}
 	}
 }

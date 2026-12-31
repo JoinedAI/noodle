@@ -3,16 +3,30 @@ import { useSendControl } from "~/client";
 import type { PendingReviewItem } from "~/client";
 
 export function ReviewBanner({ review }: { review: PendingReviewItem }) {
-  const { mutate: send, isPending } = useSendControl();
+  const { mutate: send, isPending, error, reset } = useSendControl();
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [activeAction, setActiveAction] = useState<"merge" | "reject" | "request-changes" | null>(
+    null,
+  );
+
+  function dispatch(
+    action: "merge" | "reject" | "request-changes",
+    payload: Parameters<typeof send>[0],
+  ) {
+    reset?.();
+    setActiveAction(action);
+    send(payload, {
+      onSettled: () => setActiveAction(null),
+    });
+  }
 
   function handleMerge() {
-    send({ action: "merge", order_id: review.order_id });
+    dispatch("merge", { action: "merge", order_id: review.order_id });
   }
 
   function handleReject() {
-    send({ action: "reject", order_id: review.order_id });
+    dispatch("reject", { action: "reject", order_id: review.order_id });
   }
 
   function handleRequestChanges() {
@@ -20,7 +34,7 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
       setShowFeedback(true);
       return;
     }
-    send({
+    dispatch("request-changes", {
       action: "request-changes",
       order_id: review.order_id,
       prompt: feedback,
@@ -29,8 +43,9 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
     setFeedback("");
   }
 
+  const busy = isPending || activeAction !== null;
   let requestChangesLabel = "REQUEST CHANGES";
-  if (isPending) {
+  if (activeAction === "request-changes") {
     requestChangesLabel = "SENDING…";
   } else if (showFeedback) {
     requestChangesLabel = "SEND";
@@ -43,6 +58,11 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
       </div>
       {review.reason && (
         <div className="text-xs font-body text-neutral-400 mb-3">{review.reason}</div>
+      )}
+      {error && (
+        <div role="alert" className="text-xs font-mono text-red mb-3">
+          {error.message}
+        </div>
       )}
 
       {showFeedback && (
@@ -70,23 +90,23 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
         <button
           type="button"
           onClick={handleMerge}
-          disabled={isPending}
+          disabled={busy}
           className="font-body font-bold uppercase text-[10px] tracking-wider px-3 py-1.5 bg-green text-black"
         >
-          {isPending ? "MERGING…" : "MERGE"}
+          {activeAction === "merge" ? "MERGING…" : "MERGE"}
         </button>
         <button
           type="button"
           onClick={handleReject}
-          disabled={isPending}
+          disabled={busy}
           className="font-body font-bold uppercase text-[10px] tracking-wider px-3 py-1.5 bg-red text-white"
         >
-          {isPending ? "REJECTING…" : "REJECT"}
+          {activeAction === "reject" ? "REJECTING…" : "REJECT"}
         </button>
         <button
           type="button"
           onClick={handleRequestChanges}
-          disabled={isPending}
+          disabled={busy}
           className="font-body font-bold uppercase text-[10px] tracking-wider px-3 py-1.5 border border-accent text-accent"
         >
           {requestChangesLabel}

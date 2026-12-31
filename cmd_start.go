@@ -162,6 +162,7 @@ func runWebServer(
 		LoopStateProvider: provider,
 		Warnings:          warnings,
 		Broker:            broker,
+		WaitForAck:        true,
 	})
 
 	errCh := make(chan error, 1)
