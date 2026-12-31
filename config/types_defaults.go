@@ -22,6 +22,12 @@ type Config struct {
 	Runtime     RuntimeConfig            `toml:"runtime"`
 	Server      ServerConfig             `toml:"server"`
 	Worktree    WorktreeConfig           `toml:"worktree"`
+	Review      ReviewConfig             `toml:"review"`
+}
+
+// ReviewConfig controls automated quality-review fix loops.
+type ReviewConfig struct {
+	MaxAutoFixRounds int `toml:"max_auto_fix_rounds"` // auto-dispatch execute->quality fix rounds on same worktree before parking in /reviews (default 0)
 }
 
 // WorktreeConfig controls worktree lifecycle hooks, dependency installation, and landing target.

@@ -104,6 +104,13 @@ func applyDefaultsFromMetadata(config *Config, metadata toml.MetaData, diagnosti
 	if !metadata.IsDefined("server", "port") {
 		config.Server.Port = defaultServerPort
 	}
+	if config.Review.MaxAutoFixRounds < 0 {
+		appendNormalizedValueDiagnostic(diagnostics,
+			"review.max_auto_fix_rounds",
+			fmt.Sprintf("review.max_auto_fix_rounds %d is negative; using 0", config.Review.MaxAutoFixRounds),
+		)
+		config.Review.MaxAutoFixRounds = 0
+	}
 
 	if metadata.IsDefined("adapters") {
 		if config.Adapters == nil {

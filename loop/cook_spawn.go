@@ -70,18 +70,22 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 
 	name := cookBaseName(cand.OrderID, cand.StageIndex, stage.TaskKey)
 	isHandoff := false
+	isAutoFixReuse := false
 	if isQualityStage(stage.TaskKey, stage.Skill) {
 		if handoff := l.handoffWorktreeForQuality(cand.OrderID, cand.StageIndex); handoff != "" {
 			name = handoff
 			isHandoff = true
 		}
+	} else if reuseWt := strings.TrimSpace(legacyExtraString(stage.Extra, "reuse_worktree")); reuseWt != "" {
+		name = reuseWt
+		isAutoFixReuse = true
 	}
 
 	created, err := l.ensureWorktree(name)
 	if err != nil {
 		return fmt.Errorf("create worktree %s: %w", name, err)
 	}
-	if !isHandoff && opts.attempt == 0 {
+	if !isHandoff && !isAutoFixReuse && opts.attempt == 0 {
 		refreshed, refreshErr := l.refreshStaleCleanWorktree(name)
 		if refreshErr != nil {
 			l.logger.Warn("refresh stale worktree failed", "worktree", name, "error", refreshErr)
@@ -101,6 +105,10 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 	worktreePath := l.worktreePath(name)
 	if isHandoff {
 		if hint := qualityHandoffContext(worktreePath, name, l.worktreeBaseRef()); hint != "" {
+			resumePrompt = stringx.JoinNonEmpty("\n\n", hint, resumePrompt)
+		}
+	} else if isAutoFixReuse {
+		if hint := autofixHandoffContext(worktreePath, name, l.worktreeBaseRef()); hint != "" {
 			resumePrompt = stringx.JoinNonEmpty("\n\n", hint, resumePrompt)
 		}
 	} else if !created {

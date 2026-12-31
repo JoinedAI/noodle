@@ -122,7 +122,7 @@ func (l *Loop) handleCompletion(ctx context.Context, cook *cookHandle, resultSta
 		if isScheduleStage(cook.stage) {
 			return l.handleScheduleCompletion(cook)
 		}
-		blocked, msg := l.processStageMessage(cook)
+		blocked, msg := l.processStageMessage(ctx, cook)
 		if blocked {
 			return nil
 		}
@@ -170,7 +170,7 @@ func (l *Loop) handleScheduleCompletion(cook *cookHandle) error {
 // blocking messages. Returns (blocked, message) where blocked is true if the
 // stage message prevents advancement, and message is the non-blocking message
 // pointer (nil if no message).
-func (l *Loop) processStageMessage(cook *cookHandle) (bool, *string) {
+func (l *Loop) processStageMessage(ctx context.Context, cook *cookHandle) (bool, *string) {
 	stageMsg := l.readStageMessage(cook.session.ID())
 	if stageMsg == nil {
 		return false, nil
@@ -178,6 +178,12 @@ func (l *Loop) processStageMessage(cook *cookHandle) (bool, *string) {
 	if stageMsg.IsBlocking() {
 		l.logger.Info("stage message blocks advance",
 			"order", cook.orderID, "session", cook.session.ID())
+		if fixed, err := l.tryQualityAutoFix(ctx, cook, stageMsg.Message); err != nil {
+			l.logger.Warn("quality auto-fix scheduling failed; falling back to pending review",
+				"order", cook.orderID, "err", err)
+		} else if fixed {
+			return true, nil
+		}
 		l.forwardToScheduler(cook, "stage_message_blocked", stageMsg.Message, nil)
 		_ = l.parkPendingReview(cook, "blocked by stage message: "+stageMsg.Message)
 		return true, nil
