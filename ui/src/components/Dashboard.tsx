@@ -114,7 +114,15 @@ export function Dashboard() {
     <div className="flex flex-col h-full bg-bg-depth text-text-primary">
       {/* Header */}
       <header className="feed-header">
-        <div className="feed-title">Dashboard</div>
+        <div className="feed-title">
+          Dashboard
+          {snapshot.mode && (
+            <span className="feed-badge">
+              {snapshot.mode}
+              {snapshot.landing ? ` · ${snapshot.landing}` : ""}
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => navigate({ to: "/" })}

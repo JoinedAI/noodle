@@ -3,29 +3,71 @@ import { useSuspenseSnapshot, useSendControl, useReviewDiff } from "~/client";
 import type { PendingReviewItem } from "~/client";
 import { DiffViewer } from "./DiffViewer";
 
+function isPRReview(review: PendingReviewItem): boolean {
+  return review.review_kind === "pr" || Boolean(review.pr_url);
+}
+
+function prLabel(review: PendingReviewItem): string {
+  return review.pr_number ? `PR #${review.pr_number}` : "Open PR";
+}
+
+function primaryActionLabels(
+  review: PendingReviewItem,
+  landing?: string,
+  mode?: string,
+): { idle: string; busy: string } {
+  if (isPRReview(review)) {
+    return { idle: "Merge PR", busy: "Merging PR…" };
+  }
+  if (landing === "pr") {
+    if (mode === "auto") {
+      return { idle: "Override & Merge PR", busy: "Merging PR…" };
+    }
+    return { idle: "Override & Open PR", busy: "Opening PR…" };
+  }
+  return { idle: "Approve & Merge", busy: "Merging…" };
+}
+
 function ReviewReport({ review }: { review: PendingReviewItem }) {
   const { data, isLoading, error } = useReviewDiff(review.order_id);
+  const prReview = isPRReview(review);
 
   return (
     <main className="review-report">
       <header className="feed-header">
         <div className="feed-title">
-          Quality Review:{" "}
+          {prReview ? "PR Review:" : "Quality Review:"}{" "}
           <span className="review-session-name">{review.order_id}</span>
-          {review.task_key && <span className="feed-badge badge-task">{review.task_key}</span>}
+          {prReview ? (
+            <span className="feed-badge badge-task">OPEN PR</span>
+          ) : (
+            review.task_key && <span className="feed-badge badge-task">{review.task_key}</span>
+          )}
+          {prReview && review.pr_url && (
+            <a
+              href={review.pr_url}
+              target="_blank"
+              rel="noreferrer"
+              className="review-pr-link"
+            >
+              {prLabel(review)} ↗
+            </a>
+          )}
         </div>
         {review.session_id && <span className="review-header-session">{review.session_id}</span>}
       </header>
 
       {review.reason && (
         <div className="review-reason-banner" role="status">
-          <div className="review-reason-label">Review Notes</div>
+          <div className="review-reason-label">{prReview ? "Quality Verdict" : "Review Notes"}</div>
           <div className="review-reason-text">{review.reason}</div>
         </div>
       )}
 
       <section className="review-section">
-        <h2 className="review-section-title">Generated Diff</h2>
+        <h2 className="review-section-title">
+          {prReview ? "Pull Request Diff" : "Generated Diff"}
+        </h2>
         <DiffViewer
           diff={data?.diff ?? ""}
           stat={data?.stat ?? ""}
@@ -37,13 +79,23 @@ function ReviewReport({ review }: { review: PendingReviewItem }) {
   );
 }
 
-function ReviewActions({ review }: { review: PendingReviewItem }) {
+function ReviewActions({
+  review,
+  landing,
+  mode,
+}: {
+  review: PendingReviewItem;
+  landing?: string;
+  mode?: string;
+}) {
   const { mutate: send, isPending, error, reset } = useSendControl();
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [activeAction, setActiveAction] = useState<"merge" | "reject" | "request-changes" | null>(
     null,
   );
+  const prReview = isPRReview(review);
+  const primary = primaryActionLabels(review, landing, mode);
 
   function dispatch(
     action: "merge" | "reject" | "request-changes",
@@ -93,6 +145,25 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
       <div className="context-header">Review Actions</div>
 
       <div className="review-actions-body">
+        {prReview && review.pr_url && (
+          <div className="review-meta-item">
+            <span className="review-meta-label">Pull Request</span>
+            <a
+              href={review.pr_url}
+              target="_blank"
+              rel="noreferrer"
+              className="review-meta-value review-pr-link"
+            >
+              {prLabel(review)} ↗
+            </a>
+          </div>
+        )}
+        {prReview && review.pr_branch && (
+          <div className="review-meta-item">
+            <span className="review-meta-label">Branch</span>
+            <span className="review-meta-value">{review.pr_branch}</span>
+          </div>
+        )}
         {review.skill && (
           <div className="review-meta-item">
             <span className="review-meta-label">Skill</span>
@@ -105,7 +176,7 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
             <span className="review-meta-value">{review.model}</span>
           </div>
         )}
-        {review.worktree_name && (
+        {!prReview && review.worktree_name && (
           <div className="review-meta-item">
             <span className="review-meta-label">Worktree</span>
             <span className="review-meta-value">{review.worktree_name}</span>
@@ -158,7 +229,7 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
           onClick={handleMerge}
           disabled={busy}
         >
-          {activeAction === "merge" ? "Merging…" : "Approve & Merge"}
+          {activeAction === "merge" ? primary.busy : primary.idle}
         </button>
         <div className="review-action-row">
           <button
@@ -175,7 +246,13 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
             onClick={handleReject}
             disabled={busy}
           >
-            {activeAction === "reject" ? "Dismissing…" : "Dismiss Order"}
+            {activeAction === "reject"
+              ? prReview
+                ? "Closing PR…"
+                : "Dismissing…"
+              : prReview
+                ? "Close PR & Dismiss"
+                : "Dismiss Order"}
           </button>
         </div>
       </div>
@@ -183,7 +260,7 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
   );
 }
 
-function EmptyReviews() {
+function EmptyReviews({ landing }: { landing?: string }) {
   return (
     <>
       <main className="review-report">
@@ -191,7 +268,9 @@ function EmptyReviews() {
           <div className="feed-title">Reviews</div>
         </header>
         <div className="review-empty">
-          No pending reviews. Completed sessions in supervised mode appear here for review.
+          {landing === "pr"
+            ? "No pending reviews. Open GitHub PRs awaiting merge and blocked quality reviews appear here."
+            : "No pending reviews. Completed sessions in supervised mode appear here for review."}
         </div>
       </main>
       <aside className="context-panel">
@@ -209,7 +288,7 @@ export function ReviewList() {
   if (reviews.length === 0) {
     return (
       <div className="grid grid-cols-[1fr_300px] h-full overflow-hidden">
-        <EmptyReviews />
+        <EmptyReviews landing={snapshot.landing} />
       </div>
     );
   }
@@ -219,7 +298,7 @@ export function ReviewList() {
   if (!review) {
     return (
       <div className="grid grid-cols-[1fr_300px] h-full overflow-hidden">
-        <EmptyReviews />
+        <EmptyReviews landing={snapshot.landing} />
       </div>
     );
   }
@@ -241,13 +320,15 @@ export function ReviewList() {
               className={`review-tab ${i === activeIdx ? "active" : ""}`}
               onClick={() => setSelectedIdx(i)}
             >
-              {r.title || r.task_key || r.order_id}
+              {isPRReview(r) && r.pr_number
+                ? `PR #${r.pr_number} · ${r.order_id}`
+                : r.title || r.task_key || r.order_id}
             </button>
           ))}
         </div>
       )}
       <ReviewReport review={review} />
-      <ReviewActions review={review} />
+      <ReviewActions review={review} landing={snapshot.landing} mode={snapshot.mode} />
     </div>
   );
 }

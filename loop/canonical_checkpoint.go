@@ -175,6 +175,10 @@ func synthesizeCanonicalState(
 				WorktreePath: strings.TrimSpace(reviewItem.WorktreePath),
 				SessionID:    strings.TrimSpace(reviewItem.SessionID),
 				Reason:       strings.TrimSpace(reviewItem.Reason),
+				ReviewKind:   strings.TrimSpace(reviewItem.ReviewKind),
+				PRURL:        strings.TrimSpace(reviewItem.PRURL),
+				PRNumber:     reviewItem.PRNumber,
+				PRBranch:     strings.TrimSpace(reviewItem.PRBranch),
 			}
 		}
 		canonicalOrders[order.ID] = state.OrderNode{
@@ -320,12 +324,17 @@ func (l *Loop) syncCanonicalOrderFromLegacyAt(order Order, sequence int) {
 	node.UpdatedAt = now
 
 	stages := make([]state.StageNode, 0, len(order.Stages))
+	reviewForOrder, hasReviewForOrder := l.canonical.PendingReviews[order.ID]
 	for i, stage := range order.Stages {
+		canonicalStageStatus := legacyStageStatusToCanonical(stage.Status)
+		if hasReviewForOrder && reviewForOrder.StageIndex == i && stage.Status == StageStatusActive {
+			canonicalStageStatus = state.StageReview
+		}
 		stageNode := state.StageNode{
 			StageIndex:  i,
 			TaskKey:     strings.TrimSpace(stage.TaskKey),
 			Prompt:      strings.TrimSpace(stage.Prompt),
-			Status:      legacyStageStatusToCanonical(stage.Status),
+			Status:      canonicalStageStatus,
 			Skill:       strings.TrimSpace(stage.Skill),
 			Provider:       strings.TrimSpace(stage.Provider),
 			Model:          strings.TrimSpace(stage.Model),

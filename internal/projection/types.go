@@ -88,6 +88,10 @@ type PendingReviewProjection struct {
 	WorktreePath string   `json:"worktree_path,omitempty"`
 	SessionID    string   `json:"session_id,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
+	ReviewKind   string   `json:"review_kind,omitempty"`
+	PRURL        string   `json:"pr_url,omitempty"`
+	PRNumber     int      `json:"pr_number,omitempty"`
+	PRBranch     string   `json:"pr_branch,omitempty"`
 }
 
 // ProjectionDelta is an incremental websocket update between projection versions.

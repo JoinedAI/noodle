@@ -2,13 +2,23 @@ import { useState } from "react";
 import { useSendControl } from "~/client";
 import type { PendingReviewItem } from "~/client";
 
-export function ReviewBanner({ review }: { review: PendingReviewItem }) {
+export function ReviewBanner({
+  review,
+  landing,
+  mode,
+}: {
+  review: PendingReviewItem;
+  landing?: string;
+  mode?: string;
+}) {
   const { mutate: send, isPending, error, reset } = useSendControl();
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [activeAction, setActiveAction] = useState<"merge" | "reject" | "request-changes" | null>(
     null,
   );
+  const prReview = review.review_kind === "pr" || Boolean(review.pr_url);
+  const prTag = review.pr_number ? `PR #${review.pr_number}` : "OPEN PR";
 
   function dispatch(
     action: "merge" | "reject" | "request-changes",
@@ -51,10 +61,29 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
     requestChangesLabel = "SEND";
   }
 
+  let mergeLabel = "MERGE";
+  if (activeAction === "merge") {
+    mergeLabel = prReview ? "MERGING PR…" : landing === "pr" ? "OPENING PR…" : "MERGING…";
+  } else if (prReview) {
+    mergeLabel = "MERGE PR";
+  } else if (landing === "pr") {
+    mergeLabel = mode === "auto" ? "OVERRIDE & MERGE PR" : "OVERRIDE & OPEN PR";
+  }
+
   return (
     <div className="border-l-2 border-accent p-4 bg-accent/5 mx-4 mb-2">
-      <div className="text-xs font-display font-bold uppercase tracking-wider text-accent mb-1">
-        Ready for review
+      <div className="flex items-center gap-3 text-xs font-display font-bold uppercase tracking-wider text-accent mb-1">
+        <span>{prReview ? "Open PR — ready to merge" : "Ready for review"}</span>
+        {prReview && review.pr_url && (
+          <a
+            href={review.pr_url}
+            target="_blank"
+            rel="noreferrer"
+            className="review-pr-link"
+          >
+            {prTag} ↗
+          </a>
+        )}
       </div>
       {review.reason && (
         <div className="text-xs font-body text-neutral-400 mb-3">{review.reason}</div>
@@ -95,7 +124,7 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
           disabled={busy}
           className="font-body font-bold uppercase text-[10px] tracking-wider px-3 py-1.5 bg-green text-black"
         >
-          {activeAction === "merge" ? "MERGING…" : "MERGE"}
+          {mergeLabel}
         </button>
         <button
           type="button"
@@ -103,7 +132,13 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
           disabled={busy}
           className="font-body font-bold uppercase text-[10px] tracking-wider px-3 py-1.5 bg-red text-white"
         >
-          {activeAction === "reject" ? "REJECTING…" : "REJECT"}
+          {activeAction === "reject"
+            ? prReview
+              ? "CLOSING PR…"
+              : "REJECTING…"
+            : prReview
+              ? "CLOSE PR"
+              : "REJECT"}
         </button>
         <button
           type="button"

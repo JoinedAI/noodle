@@ -79,6 +79,10 @@ type reviewPayload struct {
 	Runtime      string   `json:"runtime"`
 	Skill        string   `json:"skill"`
 	Plan         []string `json:"plan"`
+	ReviewKind   string   `json:"review_kind,omitempty"`
+	PRURL        string   `json:"pr_url,omitempty"`
+	PRNumber     int      `json:"pr_number,omitempty"`
+	PRBranch     string   `json:"pr_branch,omitempty"`
 }
 
 type orderPayload struct {
@@ -638,6 +642,10 @@ func reduceStageReviewParked(current state.State, event ingest.StateEvent) (stat
 		WorktreePath: strings.TrimSpace(payload.WorktreePath),
 		SessionID:    strings.TrimSpace(payload.SessionID),
 		Reason:       strings.TrimSpace(payload.Reason),
+		ReviewKind:   strings.TrimSpace(payload.ReviewKind),
+		PRURL:        strings.TrimSpace(payload.PRURL),
+		PRNumber:     payload.PRNumber,
+		PRBranch:     strings.TrimSpace(payload.PRBranch),
 	}
 	next.LastEventID = strconv.FormatUint(uint64(event.ID), 10)
 	return next, nil, nil

@@ -26,6 +26,8 @@ type App struct {
 	PRBranchPrefix    string        // remote branch prefix for PRs (default "noodle/")
 	PRCreator         func(root, base, head, title, body string) (string, error) // test seam; defaults to gh CLI
 	PRMerger          func(root, prURL, method string) error                     // test seam; defaults to gh CLI
+	PRCloser          func(root, prURL string) error                             // test seam; defaults to gh CLI
+	PRStatusFetcher   func(root, prURL string) (string, error)                   // test seam; defaults to gh CLI
 }
 
 // cmdName returns the full command name for user-facing messages.

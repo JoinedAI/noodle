@@ -31,6 +31,10 @@ type PendingReviewItem struct {
 	WorktreePath string   `json:"worktree_path"`
 	SessionID    string   `json:"session_id,omitempty"`
 	Reason       string   `json:"reason,omitempty"`
+	ReviewKind   string   `json:"review_kind,omitempty"`
+	PRURL        string   `json:"pr_url,omitempty"`
+	PRNumber     int      `json:"pr_number,omitempty"`
+	PRBranch     string   `json:"pr_branch,omitempty"`
 }
 
 type pendingReviewFile struct {
@@ -81,11 +85,15 @@ func (l *Loop) parkPendingReview(cook *cookHandle, reason string) error {
 func (l *Loop) writePendingReview() error {
 	items := make([]PendingReviewItem, 0, len(l.canonical.PendingReviews))
 	for _, review := range l.canonical.PendingReviews {
+		title := ""
+		if order, ok := l.canonical.Orders[review.OrderID]; ok {
+			title = strings.TrimSpace(order.Title)
+		}
 		items = append(items, PendingReviewItem{
 			OrderID:      review.OrderID,
 			StageIndex:   review.StageIndex,
 			TaskKey:      review.TaskKey,
-			Title:        "",
+			Title:        title,
 			Prompt:       review.Prompt,
 			Provider:     review.Provider,
 			Model:        review.Model,
@@ -96,6 +104,10 @@ func (l *Loop) writePendingReview() error {
 			WorktreePath: review.WorktreePath,
 			SessionID:    review.SessionID,
 			Reason:       review.Reason,
+			ReviewKind:   review.ReviewKind,
+			PRURL:        review.PRURL,
+			PRNumber:     review.PRNumber,
+			PRBranch:     review.PRBranch,
 		})
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -116,8 +128,13 @@ func (l *Loop) loadPendingReview() error {
 		if id == "" {
 			continue
 		}
+		reviewKind := strings.TrimSpace(review.ReviewKind)
+		prURL := strings.TrimSpace(review.PRURL)
+		if reviewKind == "" && prURL != "" {
+			reviewKind = "pr"
+		}
 		name := strings.TrimSpace(review.WorktreeName)
-		if name == "" {
+		if name == "" && reviewKind != "pr" {
 			name = defaultPendingReviewWorktreeName(id, review.StageIndex, review.TaskKey)
 		}
 		title := ""
@@ -143,6 +160,10 @@ func (l *Loop) loadPendingReview() error {
 			worktreePath: strings.TrimSpace(review.WorktreePath),
 			sessionID:    strings.TrimSpace(review.SessionID),
 			reason:       strings.TrimSpace(review.Reason),
+			reviewKind:   reviewKind,
+			prURL:        prURL,
+			prNumber:     review.PRNumber,
+			prBranch:     strings.TrimSpace(review.PRBranch),
 		}
 	}
 	l.cooks.pendingReview = next

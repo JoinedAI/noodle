@@ -200,15 +200,9 @@ func (l *Loop) completeWithMerge(ctx context.Context, cook *cookHandle, msg *str
 		return nil
 	}
 	if err := l.mergeCookWorktree(ctx, cook); err != nil {
-		return err
+		return l.handleMergeError(cook, err)
 	}
-	if err := l.emitEventChecked(ingest.EventMergeCompleted, map[string]any{
-		"order_id":    cook.orderID,
-		"stage_index": cook.stageIndex,
-	}); err != nil {
-		return err
-	}
-	return l.advanceAndPersist(ctx, cook, msg)
+	return l.finalizeMergeSuccess(ctx, cook, msg)
 }
 
 // handleStageFailure handles a cook that exited with a non-success status.

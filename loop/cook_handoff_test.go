@@ -373,13 +373,15 @@ func TestPRLanding2x2MatrixSupervisedAndAuto(t *testing.T) {
 			}
 
 			if runMode == "supervised" {
-				// supervised + pr: opens an unmerged PR directly (no double-approval in Noodle UI),
-				// posts PR URL via review hook, and keeps Linear open (no backlog-done).
-				if len(l.cooks.pendingReview) != 0 {
-					t.Fatalf("supervised+pr should open PR directly without parking locally: %#v", l.cooks.pendingReview)
-				}
+				// supervised + pr: opens an unmerged PR directly, parks it in /reviews
+				// as review_kind="pr" so humans can inspect & merge from Noodle or GitHub,
+				// posts PR URL via review hook, and keeps Linear open until merged.
 				if len(wt.prLanded) != 1 || wt.prLanded[0].AutoMerge {
 					t.Fatalf("supervised+pr prLanded = %#v, want 1 PR with AutoMerge=false", wt.prLanded)
+				}
+				prReview, ok := l.cooks.pendingReview["JOI-10"]
+				if !ok || prReview.reviewKind != "pr" || prReview.prURL != "https://github.com/JoinedAI/app/pull/42" || prReview.prNumber != 42 || prReview.prBranch != "noodle/joi-10" {
+					t.Fatalf("supervised+pr pendingReview = %#v, want PR-backed review #42", prReview)
 				}
 				if len(adapterRunner.doneCalls) != 0 {
 					t.Fatalf("supervised+pr must not close Linear before human merges PR: %#v", adapterRunner.doneCalls)
@@ -393,10 +395,26 @@ func TestPRLanding2x2MatrixSupervisedAndAuto(t *testing.T) {
 				if !foundPRComment {
 					t.Fatalf("expected review hook with PR URL, got %#v", adapterRunner.reviewCalls)
 				}
+				// Clicking Merge PR in /reviews merges on GitHub, clears /reviews, and closes Linear.
+				if err := l.controlMerge("JOI-10"); err != nil {
+					t.Fatalf("controlMerge PR: %v", err)
+				}
+				if !slices.Equal(wt.prMerged, []string{"https://github.com/JoinedAI/app/pull/42"}) {
+					t.Fatalf("prMerged = %#v, want [pull/42]", wt.prMerged)
+				}
+				if len(l.cooks.pendingReview) != 0 {
+					t.Fatalf("pendingReview should clear after PR merge: %#v", l.cooks.pendingReview)
+				}
+				if !slices.Equal(adapterRunner.doneCalls, []string{"JOI-10"}) {
+					t.Fatalf("doneCalls after Merge PR = %#v, want [JOI-10]", adapterRunner.doneCalls)
+				}
 			} else {
 				// auto + pr: opens PR AND auto-merges on GitHub, then closes Linear via backlog-done.
 				if len(wt.prLanded) != 1 || !wt.prLanded[0].AutoMerge {
 					t.Fatalf("auto+pr prLanded = %#v, want 1 PR with AutoMerge=true", wt.prLanded)
+				}
+				if len(l.cooks.pendingReview) != 0 {
+					t.Fatalf("auto+pr should not park review on clean auto-merge: %#v", l.cooks.pendingReview)
 				}
 				if !slices.Equal(adapterRunner.doneCalls, []string{"JOI-10"}) {
 					t.Fatalf("auto+pr doneCalls = %#v, want [JOI-10]", adapterRunner.doneCalls)
@@ -406,5 +424,79 @@ func TestPRLanding2x2MatrixSupervisedAndAuto(t *testing.T) {
 				t.Fatalf("local Merge called in PR mode: %#v", wt.merged)
 			}
 		})
+	}
+}
+
+func TestPRReviewReconcilesExternalGitHubMergeAndClose(t *testing.T) {
+	for _, remoteState := range []string{worktree.PRStateMerged, worktree.PRStateClosed} {
+		t.Run(remoteState, func(t *testing.T) {
+			projectDir := t.TempDir()
+			runtimeDir := filepath.Join(projectDir, ".noodle")
+			if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+				t.Fatalf("mkdir runtime: %v", err)
+			}
+			cfg := config.DefaultConfig()
+			cfg.Mode = "supervised"
+			cfg.Worktree.Landing = "pr"
+			cfg.Adapters = map[string]config.AdapterConfig{
+				"backlog": {Skill: "backlog", Scripts: map[string]string{"done": "adapters/backlog-done"}},
+			}
+			prURL := "https://github.com/JoinedAI/app/pull/99"
+			wt := &fakeWorktree{
+				prStatusByURL: map[string]string{prURL: remoteState},
+			}
+			adapterRunner := &fakeAdapterRunner{}
+			l := New(projectDir, "noodle", cfg, Dependencies{
+				Runtimes: map[string]loopruntime.Runtime{"process": newMockRuntime()},
+				Worktree: wt,
+				Adapter:  adapterRunner,
+				Mise:     &fakeMise{},
+				Monitor:  fakeMonitor{},
+				Registry: handoffTestRegistry(),
+				Now:      time.Now,
+			})
+			order := testOrder("JOI-12", "quality", "quality", "codex", "gpt-6.3-astra")
+			writeTestOrders(t, runtimeDir, OrdersFile{Orders: []Order{order}})
+			l.syncCanonicalOrderFromLegacy(order)
+			cook := &cookHandle{
+				cookIdentity: cookIdentity{orderID: "JOI-12", stageIndex: 0, stage: order.Stages[0]},
+				session:      &mockSession{id: "sess-pr", status: "completed", done: make(chan struct{})},
+			}
+			if err := l.parkPRPendingReview(cook, prURL, "noodle/joi-12", "Accepted"); err != nil {
+				t.Fatalf("parkPRPendingReview: %v", err)
+			}
+			if err := l.reconcilePendingPRReviews(context.Background()); err != nil {
+				t.Fatalf("reconcilePendingPRReviews: %v", err)
+			}
+			if len(l.cooks.pendingReview) != 0 {
+				t.Fatalf("expected PR review cleared after %s, got %#v", remoteState, l.cooks.pendingReview)
+			}
+			if remoteState == worktree.PRStateMerged {
+				if !slices.Equal(adapterRunner.doneCalls, []string{"JOI-12"}) {
+					t.Fatalf("expected backlog-done on external merge, got %#v", adapterRunner.doneCalls)
+				}
+			} else if len(adapterRunner.doneCalls) != 0 {
+				t.Fatalf("expected no backlog-done on external close, got %#v", adapterRunner.doneCalls)
+			}
+		})
+	}
+}
+
+func TestLinearIssueMagicLine(t *testing.T) {
+	cases := []struct {
+		orderID  string
+		planOnly bool
+		want     string
+	}{
+		{"JOI-11", false, "Closes JOI-11"},
+		{"joi-11", false, "Closes JOI-11"},
+		{"JOI-3", true, "Refs JOI-3"},
+		{"JOI-3-phase-1", false, "Part of JOI-3"},
+		{"infra-cleanup", false, "Order: `infra-cleanup`"},
+	}
+	for _, tc := range cases {
+		if got := linearIssueMagicLine(tc.orderID, tc.planOnly); got != tc.want {
+			t.Fatalf("linearIssueMagicLine(%q, %v) = %q, want %q", tc.orderID, tc.planOnly, got, tc.want)
+		}
 	}
 }

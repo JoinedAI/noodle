@@ -244,6 +244,10 @@ func projectPendingReviews(s state.State) []PendingReviewProjection {
 			WorktreePath: review.WorktreePath,
 			SessionID:    review.SessionID,
 			Reason:       review.Reason,
+			ReviewKind:   review.ReviewKind,
+			PRURL:        review.PRURL,
+			PRNumber:     review.PRNumber,
+			PRBranch:     review.PRBranch,
 		})
 	}
 	return reviews
@@ -342,6 +346,10 @@ func clonePendingReviewProjections(reviews []PendingReviewProjection) []PendingR
 			WorktreePath: review.WorktreePath,
 			SessionID:    review.SessionID,
 			Reason:       review.Reason,
+			ReviewKind:   review.ReviewKind,
+			PRURL:        review.PRURL,
+			PRNumber:     review.PRNumber,
+			PRBranch:     review.PRBranch,
 		})
 	}
 	return cloned

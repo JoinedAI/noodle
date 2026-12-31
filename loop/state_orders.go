@@ -74,6 +74,10 @@ func (l *Loop) ensureCanonicalLoadedFromBridge() error {
 			WorktreePath: pending.worktreePath,
 			SessionID:    pending.sessionID,
 			Reason:       pending.reason,
+			ReviewKind:   pending.reviewKind,
+			PRURL:        pending.prURL,
+			PRNumber:     pending.prNumber,
+			PRBranch:     pending.prBranch,
 		})
 	}
 	now := timeNowUTC(l.deps.Now)

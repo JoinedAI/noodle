@@ -120,7 +120,9 @@ type cookHandle struct {
 	displayName       string // stable kitchen name, preserved across retries
 	dispatchedRuntime string // actual runtime used (may differ from stage.Runtime after fallback)
 	autoMergePR       bool   // when landing=pr and mode=auto, auto-merge the opened PR on GitHub
-	landedPRURL       string // URL returned by LandPR, used for backlog completion comment
+	landedPRURL       string // URL returned by LandPR, used for PR review & backlog completion
+	landedPRBranch    string // remote branch pushed by LandPR (e.g. "noodle/joi-11")
+	prMerged          bool   // true once PR was actually merged on GitHub (auto-merge, UI click, or external merge)
 }
 
 // pendingReviewCook is a completed cook waiting for human merge/reject.
@@ -130,6 +132,10 @@ type pendingReviewCook struct {
 	worktreePath string
 	sessionID    string
 	reason       string
+	reviewKind   string // "" or "worktree" for local branches, "pr" for open GitHub PRs
+	prURL        string
+	prNumber     int
+	prBranch     string
 }
 
 type WorktreeManager interface {
@@ -137,6 +143,9 @@ type WorktreeManager interface {
 	Merge(name string, opts ...worktree.MergeOpts) error
 	MergeRemoteBranch(branch string) error
 	LandPR(name string, opts worktree.PROpts) (string, error)
+	MergePR(prURL, method string) error
+	ClosePR(prURL string) error
+	PRStatus(prURL string) (string, error)
 	Cleanup(name string, opts ...worktree.CleanupOpts) error
 	HasUnmergedCommits(name string) (bool, error)
 }
@@ -217,6 +226,7 @@ type Loop struct {
 
 	reconciledFailures []reconciledFailure
 	lastMiseWarnings   []string
+	lastPRReconcile    time.Time
 
 	lastLoopFailure *LoopFailureEnvelope
 

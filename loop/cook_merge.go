@@ -19,20 +19,23 @@ import (
 // remote pull request when [worktree].landing = "pr".
 func (l *Loop) mergeCookWorktree(ctx context.Context, cook *cookHandle) error {
 	if l.config.Worktree.IsPRLanding() {
+		cook.landedPRBranch = l.prBranchForCook(cook)
 		prURL, err := l.deps.Worktree.LandPR(cook.worktreeName, l.buildPROpts(cook))
+		if strings.TrimSpace(prURL) != "" {
+			cook.landedPRURL = strings.TrimSpace(prURL)
+		}
 		if err != nil {
 			return fmt.Errorf("land PR %s: %w", cook.worktreeName, err)
 		}
-		cook.landedPRURL = prURL
-		l.logger.Info("cook landed as PR", "order", cook.orderID, "worktree", cook.worktreeName, "pr_url", prURL, "auto_merged", cook.autoMergePR)
+		if cook.autoMergePR && cook.landedPRURL != "" {
+			cook.prMerged = true
+		}
+		l.logger.Info("cook landed as PR", "order", cook.orderID, "worktree", cook.worktreeName, "pr_url", cook.landedPRURL, "auto_merged", cook.prMerged)
 		_ = l.events.Emit(LoopEventWorktreeMerged, WorktreeMergedPayload{
 			OrderID:      cook.orderID,
 			StageIndex:   cook.stageIndex,
 			WorktreeName: cook.worktreeName,
 		})
-		if prURL != "" && !cook.autoMergePR {
-			l.runOptionalBacklogHook(ctx, "review", cook.orderID, "Opened PR: "+prURL)
-		}
 		return nil
 	}
 
@@ -182,6 +185,20 @@ func (l *Loop) handleMergeError(cook *cookHandle, err error) error {
 
 	if isScheduleStage(cook.stage) {
 		return err
+	}
+	// If auto-merge failed after the PR was already created on GitHub, park
+	// the open PR in /reviews instead of losing it or failing the stage.
+	if l.config.Worktree.IsPRLanding() && strings.TrimSpace(cook.landedPRURL) != "" {
+		reason := "PR opened, auto-merge failed: " + err.Error()
+		l.logger.Warn("PR auto-merge failed, parking PR for human review", "order", cook.orderID, "pr_url", cook.landedPRURL, "err", err)
+		if emitErr := l.emitEventChecked(ingest.EventMergeFailed, map[string]any{
+			"order_id":    cook.orderID,
+			"stage_index": cook.stageIndex,
+			"error":       reason,
+		}); emitErr != nil {
+			return emitErr
+		}
+		return l.parkPRPendingReview(cook, cook.landedPRURL, cook.landedPRBranch, reason)
 	}
 	reason := "merge failed: " + err.Error()
 	schedulerHint := reason + ". Use Skill(schedule) and create a new order to fix this issue before retrying."

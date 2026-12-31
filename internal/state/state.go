@@ -155,6 +155,10 @@ type PendingReviewNode struct {
 	WorktreePath string   `json:"worktree_path"`
 	SessionID    string   `json:"session_id"`
 	Reason       string   `json:"reason"`
+	ReviewKind   string   `json:"review_kind,omitempty"`
+	PRURL        string   `json:"pr_url,omitempty"`
+	PRNumber     int      `json:"pr_number,omitempty"`
+	PRBranch     string   `json:"pr_branch,omitempty"`
 }
 
 // IsTerminal reports whether the order status is terminal

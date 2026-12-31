@@ -360,14 +360,19 @@ func (s *Server) handleReviewDiff(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "review not found", http.StatusNotFound)
 		return
 	}
-	result, err := worktree.DiffWorktree(found.WorktreePath)
+	var result worktree.DiffResult
+	if strings.EqualFold(strings.TrimSpace(found.ReviewKind), "pr") || strings.TrimSpace(found.PRURL) != "" {
+		result, err = worktree.DiffPR(filepath.Dir(s.runtimeDir), found.PRURL)
+	} else {
+		result, err = worktree.DiffWorktree(found.WorktreePath)
+	}
 	if err != nil {
 		// Worktree may have been cleaned up by a concurrent merge/reject.
 		if strings.Contains(err.Error(), "worktree path not found") {
 			http.Error(w, "worktree no longer available", http.StatusNotFound)
 			return
 		}
-		http.Error(w, "diff failed", http.StatusInternalServerError)
+		http.Error(w, "diff failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)

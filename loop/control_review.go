@@ -23,6 +23,17 @@ func (l *Loop) controlMerge(orderID string) error {
 		return err
 	}
 
+	// PR-backed review: merge the open GitHub PR directly and close Linear.
+	if pending.isPRReview() {
+		if strings.TrimSpace(pending.prURL) == "" {
+			return fmt.Errorf("merge PR %q: pull request URL missing", orderID)
+		}
+		if err := l.deps.Worktree.MergePR(pending.prURL, ""); err != nil {
+			return err
+		}
+		return l.completePRReviewAsMerged(context.Background(), pending, "approved and merged via Noodle")
+	}
+
 	// Merge the worktree.
 	cook := &cookHandle{
 		cookIdentity: pending.cookIdentity,
@@ -57,17 +68,11 @@ func (l *Loop) controlMerge(orderID string) error {
 			if err := l.mergeCookWorktree(context.Background(), cook); err != nil {
 				return err
 			}
-			if err := l.emitEventChecked(ingest.EventMergeCompleted, map[string]any{
-				"order_id":    cook.orderID,
-				"stage_index": cook.stageIndex,
-			}); err != nil {
-				return err
-			}
-			if err := l.advanceAndPersist(context.Background(), cook); err != nil {
+			if err := l.finalizeMergeSuccess(context.Background(), cook, nil); err != nil {
 				return err
 			}
 		} else {
-			// Queued path: drainMergeResults emits merge_completed.
+			// Queued path: drainMergeResults runs finalizeMergeSuccess.
 			l.mergeQueue.Enqueue(MergeRequest{Cook: cook})
 			if err := l.drainMergeResults(context.Background()); err != nil {
 				return err
@@ -89,7 +94,13 @@ func (l *Loop) controlReject(orderID string) error {
 	if err := l.ensureCanonicalOrderFromOrders(orderID); err != nil {
 		return err
 	}
-	if strings.TrimSpace(pending.worktreeName) != "" {
+	if pending.isPRReview() {
+		if strings.TrimSpace(pending.prURL) != "" {
+			if err := l.deps.Worktree.ClosePR(pending.prURL); err != nil {
+				return err
+			}
+		}
+	} else if strings.TrimSpace(pending.worktreeName) != "" {
 		_ = l.deps.Worktree.Cleanup(pending.worktreeName, worktree.CleanupOpts{Force: true})
 	}
 	if err := l.emitEventChecked(ingest.EventStageReviewRejected, map[string]any{
@@ -145,6 +156,9 @@ func (l *Loop) controlRequestChanges(orderID, feedback string) error {
 	if trimmedFeedback != "" {
 		reason += ": " + trimmedFeedback
 	}
+	if pending.isPRReview() && strings.TrimSpace(pending.prURL) != "" {
+		reason += fmt.Sprintf(" (open PR: %s, branch: %s)", strings.TrimSpace(pending.prURL), strings.TrimSpace(pending.prBranch))
+	}
 	mistake := newCookMistakeEnvelope(CookMistakeReasonRequestChanges, orderID, pending.stageIndex)
 	if err := l.emitEventChecked(ingest.EventStageReviewChangesRequested, map[string]any{
 		"order_id":    orderID,
@@ -175,7 +189,9 @@ func (l *Loop) controlRequestChanges(orderID, feedback string) error {
 	)
 	l.forwardToScheduler(cook, "request_changes", reason, &mistake)
 
-	// Clean up the worktree for the failed stage.
-	l.cleanupCookWorktree(cook)
+	// Clean up the worktree for local reviews (PR reviews already cleaned theirs up).
+	if !pending.isPRReview() {
+		l.cleanupCookWorktree(cook)
+	}
 	return nil
 }

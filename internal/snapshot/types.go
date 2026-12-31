@@ -53,6 +53,7 @@ type Snapshot struct {
 	PendingReviews     []loop.PendingReviewItem `json:"pending_reviews"`
 	PendingReviewCount int                      `json:"pending_review_count"`
 	Mode               string                   `json:"mode"`
+	Landing            string                   `json:"landing,omitempty"`
 	MaxConcurrency     int                      `json:"max_concurrency"`
 	Warnings           []string                 `json:"warnings"`
 }

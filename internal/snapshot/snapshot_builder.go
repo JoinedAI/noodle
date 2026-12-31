@@ -191,6 +191,7 @@ func LoadSnapshot(runtimeDir string, now time.Time, state loop.LoopState) (Snaps
 		PendingReviews:     projectedPendingReviews(projected.PendingReviews),
 		PendingReviewCount: projected.PendingReviewCount,
 		Mode:               projected.Mode,
+		Landing:            state.Landing,
 		MaxConcurrency:     state.MaxConcurrency,
 	}, nil
 }
@@ -212,6 +213,10 @@ func projectedPendingReviews(reviews []projection.PendingReviewProjection) []loo
 			WorktreePath: review.WorktreePath,
 			SessionID:    review.SessionID,
 			Reason:       review.Reason,
+			ReviewKind:   review.ReviewKind,
+			PRURL:        review.PRURL,
+			PRNumber:     review.PRNumber,
+			PRBranch:     review.PRBranch,
 		})
 	}
 	return items

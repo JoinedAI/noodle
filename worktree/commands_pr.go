@@ -4,7 +4,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+)
+
+// GitHub PR states returned by PRStatus.
+const (
+	PRStateOpen   = "OPEN"
+	PRStateMerged = "MERGED"
+	PRStateClosed = "CLOSED"
 )
 
 // PROpts configures how LandPR pushes a worktree branch and creates/updates a GitHub PR.
@@ -139,21 +147,20 @@ func (a *App) LandPR(name string, opts PROpts) (string, error) {
 	}
 	prURL = extractPRURL(prURL)
 
+	var autoMergeErr error
 	if opts.AutoMerge && prURL != "" {
-		method := strings.ToLower(strings.TrimSpace(opts.MergeMethod))
-		if method == "" {
-			method = "rebase"
-		}
-		merger := a.PRMerger
-		if merger == nil {
-			merger = defaultGHPRMerger
-		}
-		if err := merger(a.Root, prURL, method); err != nil {
-			return prURL, fmt.Errorf("auto-merge PR %s: %w", prURL, err)
+		if err := a.MergePR(prURL, opts.MergeMethod); err != nil {
+			autoMergeErr = fmt.Errorf("auto-merge PR %s: %w", prURL, err)
 		}
 	}
 
 	warnings := a.cleanupWorktreeAndBranch(wtPath, mergeBranch, true)
+	if autoMergeErr != nil {
+		for _, warning := range warnings {
+			a.warnf("WARNING: %s\n", warning)
+		}
+		return prURL, autoMergeErr
+	}
 	if err := a.runPRPostMergeHook(name, prURL); err != nil {
 		warnings = append(warnings, err.Error())
 	}
@@ -241,6 +248,87 @@ func defaultGHPRCreator(root, base, head, title, body string) (string, error) {
 	return extractPRURL(string(out)), nil
 }
 
+// ParsePRNumber extracts the numeric pull request ID from a GitHub PR URL.
+func ParsePRNumber(prURL string) int {
+	trimmed := strings.TrimRight(strings.TrimSpace(prURL), "/")
+	idx := strings.LastIndex(trimmed, "/pull/")
+	if idx < 0 {
+		return 0
+	}
+	rest := trimmed[idx+len("/pull/"):]
+	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+		rest = rest[:slash]
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// PRBranchName computes the remote branch name used by LandPR for an order/worktree.
+func PRBranchName(prefix, orderID, fallbackWorktree string) string {
+	p := strings.TrimSpace(prefix)
+	if p == "" {
+		p = "noodle/"
+	}
+	slug := sanitizePRBranchSlug(orderID)
+	if slug == "" {
+		slug = sanitizePRBranchSlug(fallbackWorktree)
+	}
+	if slug == "" {
+		return ""
+	}
+	return p + slug
+}
+
+// MergePR merges an open pull request on GitHub and deletes its remote branch.
+func (a *App) MergePR(prURL, method string) error {
+	prURL = strings.TrimSpace(prURL)
+	if prURL == "" {
+		return fmt.Errorf("merge PR: URL empty")
+	}
+	method = strings.ToLower(strings.TrimSpace(method))
+	if method == "" {
+		method = "rebase"
+	}
+	merger := a.PRMerger
+	if merger == nil {
+		merger = defaultGHPRMerger
+	}
+	return merger(a.Root, prURL, method)
+}
+
+// ClosePR closes an open pull request on GitHub without merging and deletes its branch.
+func (a *App) ClosePR(prURL string) error {
+	prURL = strings.TrimSpace(prURL)
+	if prURL == "" {
+		return fmt.Errorf("close PR: URL empty")
+	}
+	closer := a.PRCloser
+	if closer == nil {
+		closer = defaultGHPRCloser
+	}
+	return closer(a.Root, prURL)
+}
+
+// PRStatus returns the current GitHub PR state ("OPEN", "MERGED", or "CLOSED").
+func (a *App) PRStatus(prURL string) (string, error) {
+	prURL = strings.TrimSpace(prURL)
+	if prURL == "" {
+		return "", fmt.Errorf("PR status: URL empty")
+	}
+	fetcher := a.PRStatusFetcher
+	if fetcher == nil {
+		fetcher = defaultGHPRStatusFetcher
+	}
+	state, err := fetcher(a.Root, prURL)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToUpper(strings.TrimSpace(state)), nil
+}
+
 func defaultGHPRMerger(root, prURL, method string) error {
 	flag := "--rebase"
 	switch method {
@@ -256,6 +344,32 @@ func defaultGHPRMerger(root, prURL, method string) error {
 		return fmt.Errorf("gh pr merge %s: %w: %s", prURL, err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+func defaultGHPRCloser(root, prURL string) error {
+	closeCmd := exec.Command("gh", "pr", "close", prURL, "--delete-branch")
+	closeCmd.Dir = root
+	out, err := closeCmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("gh pr close %s: %w: %s", prURL, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func defaultGHPRStatusFetcher(root, prURL string) (string, error) {
+	viewCmd := exec.Command("gh", "pr", "view", prURL, "--json", "state", "--jq", ".state")
+	viewCmd.Dir = root
+	var stderr strings.Builder
+	viewCmd.Stderr = &stderr
+	out, err := viewCmd.Output()
+	if err != nil {
+		detail := strings.TrimSpace(stderr.String())
+		if detail == "" {
+			detail = strings.TrimSpace(string(out))
+		}
+		return "", fmt.Errorf("gh pr view %s: %w: %s", prURL, err, detail)
+	}
+	return strings.ToUpper(strings.TrimSpace(string(out))), nil
 }
 
 func (a *App) runPRPostMergeHook(wtName, prURL string) error {

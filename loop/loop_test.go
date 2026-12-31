@@ -28,6 +28,11 @@ type fakeWorktree struct {
 	prLanded           []worktree.PROpts
 	prURL              string
 	prErr              error
+	prMerged           []string
+	prMergeErr         error
+	prClosed           []string
+	prCloseErr         error
+	prStatusByURL      map[string]string
 	cleaned            []string
 	mergeErr           error
 	remoteMergeErr     error
@@ -56,12 +61,26 @@ func (f *fakeWorktree) MergeRemoteBranch(branch string) error {
 func (f *fakeWorktree) LandPR(_ string, opts worktree.PROpts) (string, error) {
 	f.prLanded = append(f.prLanded, opts)
 	if f.prErr != nil {
-		return "", f.prErr
+		return f.prURL, f.prErr
 	}
 	if f.prURL != "" {
 		return f.prURL, nil
 	}
 	return "https://github.com/example/repo/pull/1", nil
+}
+func (f *fakeWorktree) MergePR(prURL, _ string) error {
+	f.prMerged = append(f.prMerged, prURL)
+	return f.prMergeErr
+}
+func (f *fakeWorktree) ClosePR(prURL string) error {
+	f.prClosed = append(f.prClosed, prURL)
+	return f.prCloseErr
+}
+func (f *fakeWorktree) PRStatus(prURL string) (string, error) {
+	if f.prStatusByURL != nil {
+		return f.prStatusByURL[prURL], nil
+	}
+	return "", nil
 }
 func (f *fakeWorktree) Cleanup(name string, _ ...worktree.CleanupOpts) error {
 	f.cleaned = append(f.cleaned, name)

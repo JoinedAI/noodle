@@ -62,6 +62,7 @@ export interface Snapshot {
   pending_reviews: PendingReviewItem[];
   pending_review_count: number /* int */;
   mode: string;
+  landing?: string;
   max_concurrency: number /* int */;
   warnings: string[];
 }

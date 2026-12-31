@@ -15,9 +15,13 @@ func FormatReport(r Report, errorsOnly bool) string {
 		if r.ServerURL != "" {
 			source += " " + r.ServerURL
 		}
+		modeLabel := firstNonEmpty(r.Mode, "unknown")
+		if r.Landing != "" {
+			modeLabel += "/" + r.Landing
+		}
 		fmt.Fprintf(&b, "LOOP: %s | mode=%s | source=%s | cost=$%.2f | active=%d | orders=%d | reviews=%d | problems=%d\n",
 			firstNonEmpty(r.LoopState, "unknown"),
-			firstNonEmpty(r.Mode, "unknown"),
+			modeLabel,
 			source,
 			r.TotalCostUSD,
 			len(r.ActiveSessions),
@@ -63,8 +67,13 @@ func FormatReport(r Report, errorsOnly bool) string {
 		if len(r.PendingReviews) > 0 {
 			b.WriteString("\nPENDING REVIEWS:\n")
 			for _, pr := range r.PendingReviews {
-				fmt.Fprintf(&b, "  * %s stage %d (%s) session=%s worktree=%s — %s\n",
-					pr.OrderID, pr.StageIndex, pr.TaskKey, pr.SessionID, pr.WorktreeName, pr.Reason)
+				if pr.ReviewKind == "pr" || pr.PRURL != "" {
+					fmt.Fprintf(&b, "  * %s [PR #%d] %s (%s) — %s\n",
+						pr.OrderID, pr.PRNumber, pr.PRURL, pr.PRBranch, pr.Reason)
+				} else {
+					fmt.Fprintf(&b, "  * %s stage %d (%s) session=%s worktree=%s — %s\n",
+						pr.OrderID, pr.StageIndex, pr.TaskKey, pr.SessionID, pr.WorktreeName, pr.Reason)
+				}
 			}
 		}
 

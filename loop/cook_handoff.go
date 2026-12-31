@@ -37,25 +37,33 @@ func isPlanOnlyOrder(order state.OrderNode) bool {
 	return true
 }
 
-// shouldCloseBacklogOnComplete reports whether completing orderID should fire
-// the backlog "done" adapter. Plan-only orders only land a specification, and
-// supervised PR landing opens an unmerged PR leaving the ticket In Review until
-// a human merges it on GitHub (auto + pr merges the PR and closes the ticket).
-func (l *Loop) shouldCloseBacklogOnComplete(orderID string) bool {
+// shouldCloseBacklogOnComplete reports whether completing cook should fire
+// the backlog "done" adapter. Plan-only orders and multi-phase sub-orders only
+// land part of a ticket, and PR landing mode only closes Linear once the PR is
+// actually merged (auto-merge, UI Merge PR, or external GitHub merge).
+func (l *Loop) shouldCloseBacklogOnComplete(cook *cookHandle) bool {
+	if cook == nil {
+		return false
+	}
+	orderID := cook.orderID
 	order, ok := l.canonical.Orders[orderID]
 	if ok && isPlanOnlyOrder(order) {
 		l.logger.Info("skipping backlog done for plan-only order", "order", orderID)
 		return false
 	}
-	if l.config.Worktree.IsPRLanding() && l.canonical.Mode != state.RunModeAuto {
-		l.logger.Info("skipping backlog done in supervised PR landing mode", "order", orderID)
+	if _, isSubOrder, hasLinearID := parseLinearOrderID(orderID); hasLinearID && isSubOrder {
+		l.logger.Info("skipping backlog done for phased sub-order", "order", orderID)
+		return false
+	}
+	if l.config.Worktree.IsPRLanding() && !cook.autoMergePR && !cook.prMerged {
+		l.logger.Info("skipping backlog done for unmerged PR", "order", orderID)
 		return false
 	}
 	return true
 }
 
 func (l *Loop) runBacklogDoneIfEligible(ctx context.Context, cook *cookHandle) error {
-	if !l.shouldCloseBacklogOnComplete(cook.orderID) {
+	if !l.shouldCloseBacklogOnComplete(cook) {
 		return nil
 	}
 	doneArgs := []string{cook.orderID}
@@ -90,10 +98,9 @@ func (l *Loop) buildPROpts(cook *cookHandle) worktree.PROpts {
 	var body strings.Builder
 	if orderID != "" {
 		order, hasOrder := l.canonical.Orders[orderID]
-		if hasOrder && isPlanOnlyOrder(order) {
-			fmt.Fprintf(&body, "Refs %s\n", orderID)
-		} else {
-			fmt.Fprintf(&body, "Closes %s\n", orderID)
+		planOnly := hasOrder && isPlanOnlyOrder(order)
+		if magic := linearIssueMagicLine(orderID, planOnly); magic != "" {
+			fmt.Fprintf(&body, "%s\n", magic)
 		}
 	}
 	if len(cook.plan) > 0 {

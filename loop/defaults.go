@@ -23,6 +23,9 @@ func (noOpWorktree) Create(string, ...worktree.CreateOpts) error     { return ni
 func (noOpWorktree) Merge(string, ...worktree.MergeOpts) error       { return nil }
 func (noOpWorktree) MergeRemoteBranch(string) error                  { return nil }
 func (noOpWorktree) LandPR(string, worktree.PROpts) (string, error)  { return "", nil }
+func (noOpWorktree) MergePR(string, string) error                    { return nil }
+func (noOpWorktree) ClosePR(string) error                            { return nil }
+func (noOpWorktree) PRStatus(string) (string, error)                 { return "", nil }
 func (noOpWorktree) Cleanup(string, ...worktree.CleanupOpts) error   { return nil }
 func (noOpWorktree) HasUnmergedCommits(string) (bool, error)         { return false, nil }
 

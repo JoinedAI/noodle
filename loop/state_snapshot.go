@@ -33,6 +33,7 @@ type LoopState struct {
 	ActiveCooks        []CookSummary           `json:"active_cooks"`
 	RecentHistory      []mise.HistoryItem      `json:"recent_history"`
 	Status             string                  `json:"status"`
+	Landing            string                  `json:"landing,omitempty"`
 	ActiveSummary      mise.ActiveSummary      `json:"active_summary"`
 	TotalCostUSD       float64                 `json:"total_cost_usd"`
 	MaxConcurrency     int                     `json:"max_concurrency"`
@@ -72,12 +73,18 @@ func (l *Loop) buildLoopStateSnapshot() *LoopState {
 		return activeCooks[i].SessionID < activeCooks[j].SessionID
 	})
 
+	landing := "local"
+	if l.config.Worktree.IsPRLanding() {
+		landing = "pr"
+	}
+
 	return &LoopState{
 		UpdatedAt:          l.deps.Now().UTC(),
 		Projection:         projected,
 		ActiveCooks:        activeCooks,
 		RecentHistory:      l.snapshotRecentHistory(),
 		Status:             string(l.state),
+		Landing:            landing,
 		ActiveSummary:      l.snapshotActiveSummary(),
 		TotalCostUSD:       totalCost,
 		MaxConcurrency:     l.config.Concurrency.MaxConcurrency,

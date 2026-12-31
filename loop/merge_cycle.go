@@ -3,8 +3,6 @@ package loop
 import (
 	"context"
 	"time"
-
-	"github.com/poteto/noodle/internal/ingest"
 )
 
 func (l *Loop) drainMergeResults(ctx context.Context) error {
@@ -24,14 +22,7 @@ func (l *Loop) drainMergeResults(ctx context.Context) error {
 				}
 				continue
 			}
-			// Emit V2 canonical merge completion on the main goroutine.
-			if err := l.emitEventChecked(ingest.EventMergeCompleted, map[string]any{
-				"order_id":    cook.orderID,
-				"stage_index": cook.stageIndex,
-			}); err != nil {
-				return err
-			}
-			if err := l.advanceAndPersist(ctx, cook); err != nil {
+			if err := l.finalizeMergeSuccess(ctx, cook, nil); err != nil {
 				return err
 			}
 		}

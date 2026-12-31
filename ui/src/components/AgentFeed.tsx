@@ -165,7 +165,9 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
         tail={isSessionThinking ? <StreamingDelta sessionId={sessionId} /> : undefined}
       />
 
-      {pendingReview && <ReviewBanner review={pendingReview} />}
+      {pendingReview && (
+        <ReviewBanner review={pendingReview} landing={snapshot.landing} mode={snapshot.mode} />
+      )}
 
       {controlError && (
         <div

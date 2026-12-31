@@ -40,6 +40,7 @@ type Report struct {
 	UpdatedAt      time.Time              `json:"updated_at"`
 	LoopState      string                 `json:"loop_state"`
 	Mode           string                 `json:"mode,omitempty"`
+	Landing        string                 `json:"landing,omitempty"`
 	MaxConcurrency int                    `json:"max_concurrency,omitempty"`
 	TotalCostUSD   float64                `json:"total_cost_usd"`
 	Warnings       []string               `json:"warnings"`
@@ -87,7 +88,7 @@ type StageSummary struct {
 	SessionID string `json:"session_id,omitempty"`
 }
 
-// PendingReviewSummary describes a worktree awaiting approval.
+// PendingReviewSummary describes a worktree or open PR awaiting approval.
 type PendingReviewSummary struct {
 	OrderID      string `json:"order_id"`
 	StageIndex   int    `json:"stage_index"`
@@ -96,6 +97,10 @@ type PendingReviewSummary struct {
 	WorktreePath string `json:"worktree_path,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	ReviewKind   string `json:"review_kind,omitempty"`
+	PRURL        string `json:"pr_url,omitempty"`
+	PRNumber     int    `json:"pr_number,omitempty"`
+	PRBranch     string `json:"pr_branch,omitempty"`
 }
 
 // Problem captures any anomaly detected in warnings, loop events, canonical logs, or stderr.
@@ -216,6 +221,7 @@ func populateFromSnapshot(report *Report, snap snapshot.Snapshot, serverURL stri
 	}
 	report.LoopState = snap.LoopState
 	report.Mode = snap.Mode
+	report.Landing = snap.Landing
 	report.MaxConcurrency = snap.MaxConcurrency
 	report.TotalCostUSD = snap.TotalCostUSD
 	if len(snap.Warnings) > 0 {
@@ -259,6 +265,10 @@ func populateFromSnapshot(report *Report, snap snapshot.Snapshot, serverURL stri
 			WorktreePath: pr.WorktreePath,
 			SessionID:    pr.SessionID,
 			Reason:       pr.Reason,
+			ReviewKind:   pr.ReviewKind,
+			PRURL:        pr.PRURL,
+			PRNumber:     pr.PRNumber,
+			PRBranch:     pr.PRBranch,
 		})
 	}
 }
@@ -337,6 +347,10 @@ func populateFromDisk(report *Report, runtimeDir string, maxSessions int) error 
 					WorktreePath: item.WorktreePath,
 					SessionID:    item.SessionID,
 					Reason:       item.Reason,
+					ReviewKind:   item.ReviewKind,
+					PRURL:        item.PRURL,
+					PRNumber:     item.PRNumber,
+					PRBranch:     item.PRBranch,
 				})
 			}
 		}
@@ -373,7 +387,7 @@ func Fingerprint(r Report) string {
 		}
 	}
 	for _, pr := range r.PendingReviews {
-		write(fmt.Sprintf("review=%s:%d:%s", pr.OrderID, pr.StageIndex, pr.SessionID))
+		write(fmt.Sprintf("review=%s:%d:%s:%s:%s", pr.OrderID, pr.StageIndex, pr.SessionID, pr.ReviewKind, pr.PRURL))
 	}
 	for _, p := range r.Problems {
 		// Exploratory shell probes (e.g. rg/ls returning exit code 1) emit

@@ -19,4 +19,8 @@ export interface PendingReviewItem {
   worktree_path: string;
   session_id?: string;
   reason?: string;
+  review_kind?: string;
+  pr_url?: string;
+  pr_number?: number /* int */;
+  pr_branch?: string;
 }
