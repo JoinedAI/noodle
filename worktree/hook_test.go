@@ -15,9 +15,9 @@ func TestCheckCommand(t *testing.T) {
 		denied  bool
 		snippet string // substring expected in denial reason
 	}{
-		// git worktree subcommands — all denied
+		// git worktree mutating subcommands — denied; read-only list is allowed
 		{"git worktree add", "git worktree add foo", HookContext{}, true, "worktree skill"},
-		{"git worktree list", "git worktree list", HookContext{}, true, "worktree skill"},
+		{"git worktree list", "git worktree list", HookContext{}, false, ""},
 		{"git worktree remove", "git worktree remove foo", HookContext{}, true, "worktree skill"},
 		{"git worktree prune", "git worktree prune", HookContext{}, true, "worktree skill"},
 		{"git worktree lock", "git worktree lock foo", HookContext{}, true, "worktree skill"},

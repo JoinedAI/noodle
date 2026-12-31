@@ -16,7 +16,7 @@ type HookDenial struct {
 }
 
 var (
-	reGitWorktree = regexp.MustCompile(`\bgit\s+worktree\s+(add|list|remove|prune|lock|unlock|move|repair)\b`)
+	reGitWorktree = regexp.MustCompile(`\bgit\s+worktree\s+(add|remove|prune|lock|unlock|move|repair)\b`)
 	reCdWorktrees = regexp.MustCompile(`^cd\s+.*\.worktrees/`)
 	reLikelyWrite = regexp.MustCompile(
 		`(?i)^\s*(git\s+(add|am|apply|checkout|cherry-pick|clean|commit|merge|mv|rebase|reset|restore|revert|rm|stash|switch)\b|pnpm\s+(add|install|remove|up|update)\b|npm\s+(ci|install|uninstall|update)\b|yarn\s+(add|install|remove|up)\b|cargo\s+(add|rm|remove)\b|go\s+(generate|mod)\b|mkdir\b|mv\b|rm\b|touch\b|cp\b)`,
