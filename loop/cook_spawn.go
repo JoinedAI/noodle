@@ -85,7 +85,7 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 	resumePrompt := opts.resume
 	worktreePath := l.worktreePath(name)
 	if isHandoff {
-		if hint := qualityHandoffContext(worktreePath, name); hint != "" {
+		if hint := qualityHandoffContext(worktreePath, name, l.worktreeBaseRef()); hint != "" {
 			resumePrompt = stringx.JoinNonEmpty("\n\n", hint, resumePrompt)
 		}
 	} else if !created {
@@ -147,6 +147,7 @@ func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Orde
 	cook := &cookHandle{
 		cookIdentity: cookIdentity{
 			orderID:    cand.OrderID,
+			orderTitle: order.Title,
 			stageIndex: cand.StageIndex,
 			stage:      stage,
 			plan:       order.Plan,

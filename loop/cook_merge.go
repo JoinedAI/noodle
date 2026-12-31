@@ -15,8 +15,26 @@ import (
 	"github.com/poteto/noodle/worktree"
 )
 
-// mergeCookWorktree merges the cook's worktree to main.
+// mergeCookWorktree merges the cook's worktree to main, or lands it as a
+// remote pull request when [worktree].landing = "pr".
 func (l *Loop) mergeCookWorktree(ctx context.Context, cook *cookHandle) error {
+	if l.config.Worktree.IsPRLanding() {
+		prURL, err := l.deps.Worktree.LandPR(cook.worktreeName, l.buildPROpts(cook))
+		if err != nil {
+			return fmt.Errorf("land PR %s: %w", cook.worktreeName, err)
+		}
+		l.logger.Info("cook landed as PR", "order", cook.orderID, "worktree", cook.worktreeName, "pr_url", prURL)
+		_ = l.events.Emit(LoopEventWorktreeMerged, WorktreeMergedPayload{
+			OrderID:      cook.orderID,
+			StageIndex:   cook.stageIndex,
+			WorktreeName: cook.worktreeName,
+		})
+		if prURL != "" {
+			l.runOptionalBacklogHook(ctx, "review", cook.orderID, "Opened PR: "+prURL)
+		}
+		return nil
+	}
+
 	syncResult, hasSyncResult, err := l.readSessionSyncResult(cook.session.ID())
 	if err != nil {
 		return err

@@ -260,6 +260,22 @@ func normalizeParsedValues(config *Config, metadata toml.MetaData, diagnostics *
 		config.Concurrency.MaxConcurrency = defaultMaxConcurrency
 	}
 
+	landing := stringx.Normalize(config.Worktree.Landing)
+	switch landing {
+	case "", "local":
+		config.Worktree.Landing = "local"
+	case "pr":
+		config.Worktree.Landing = "pr"
+	default:
+		appendNormalizedValueDiagnostic(diagnostics, "worktree.landing",
+			fmt.Sprintf("worktree.landing %q unsupported; using \"local\"", config.Worktree.Landing),
+		)
+		config.Worktree.Landing = "local"
+	}
+	config.Worktree.Base = strings.TrimSpace(config.Worktree.Base)
+	config.Worktree.Remote = strings.TrimSpace(config.Worktree.Remote)
+	config.Worktree.PRBranchPrefix = strings.TrimSpace(config.Worktree.PRBranchPrefix)
+
 	if strings.TrimSpace(config.Runtime.Default) == "" {
 		config.Runtime.Default = defaultRuntimeName
 	} else {

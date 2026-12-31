@@ -120,9 +120,14 @@ func (l *Loop) loadPendingReview() error {
 		if name == "" {
 			name = defaultPendingReviewWorktreeName(id, review.StageIndex, review.TaskKey)
 		}
+		title := ""
+		if order, ok := l.canonical.Orders[id]; ok {
+			title = strings.TrimSpace(order.Title)
+		}
 		next[id] = &pendingReviewCook{
 			cookIdentity: cookIdentity{
 				orderID:    id,
+				orderTitle: title,
 				stageIndex: review.StageIndex,
 				stage: Stage{
 					TaskKey:  strings.TrimSpace(review.TaskKey),

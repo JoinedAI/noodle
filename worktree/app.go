@@ -21,6 +21,10 @@ type App struct {
 	PostCreate        string        // optional shell hook run after creating a worktree
 	PostMerge         string        // optional shell hook run after merging a worktree
 	SkipDepInstall    bool          // skip automatic package-manager dep install on create/merge
+	BaseRef           string        // optional base ref when creating worktrees (e.g. "origin/main")
+	Remote            string        // git remote for PR pushes (default "origin")
+	PRBranchPrefix    string        // remote branch prefix for PRs (default "noodle/")
+	PRCreator         func(root, base, head, title, body string) (string, error) // test seam; defaults to gh CLI
 }
 
 // cmdName returns the full command name for user-facing messages.
@@ -363,7 +367,7 @@ func canonicalPath(path string) string {
 // "-" lines are patch-equivalent commits already represented on base.
 func (a *App) cherryStatus(name string) (unmerged int, equivalent int, err error) {
 	branch := a.resolveBranchName(name)
-	out, err := a.gitOutput("cherry", a.integrationBranch(), branch)
+	out, err := a.gitOutput("cherry", a.baseRef(), branch)
 	if err != nil {
 		return 0, 0, err
 	}

@@ -3,7 +3,9 @@ package loop
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -35,15 +37,70 @@ func isPlanOnlyOrder(order state.OrderNode) bool {
 }
 
 // shouldCloseBacklogOnComplete reports whether completing orderID should fire
-// the backlog "done" adapter. Plan-only orders only land a specification and
-// leave implementation pending, so the ticket must stay open.
+// the backlog "done" adapter. Plan-only orders only land a specification, and
+// PR landing leaves the ticket In Review until the GitHub PR merges.
 func (l *Loop) shouldCloseBacklogOnComplete(orderID string) bool {
+	if l.config.Worktree.IsPRLanding() {
+		l.logger.Info("skipping backlog done in PR landing mode", "order", orderID)
+		return false
+	}
 	order, ok := l.canonical.Orders[orderID]
 	if ok && isPlanOnlyOrder(order) {
 		l.logger.Info("skipping backlog done for plan-only order", "order", orderID)
 		return false
 	}
 	return true
+}
+
+func (l *Loop) worktreeBaseRef() string {
+	if ref := strings.TrimSpace(l.config.Worktree.Base); ref != "" {
+		return ref
+	}
+	return "main"
+}
+
+func (l *Loop) buildPROpts(cook *cookHandle) worktree.PROpts {
+	orderID := strings.TrimSpace(cook.orderID)
+	title := strings.TrimSpace(cook.orderTitle)
+	if title == "" {
+		title = cook.worktreeName
+	}
+	if orderID != "" && !strings.HasPrefix(strings.ToUpper(title), strings.ToUpper(orderID)) {
+		title = fmt.Sprintf("[%s] %s", orderID, title)
+	}
+
+	var body strings.Builder
+	if orderID != "" {
+		fmt.Fprintf(&body, "Linear: `%s`\n", orderID)
+	}
+	if len(cook.plan) > 0 {
+		fmt.Fprintf(&body, "Spec: `%s`\n", strings.Join(cook.plan, "`, `"))
+	}
+	if cook.session != nil {
+		if sm := l.readStageMessage(cook.session.ID()); sm != nil && strings.TrimSpace(sm.Message) != "" {
+			fmt.Fprintf(&body, "\n### Quality Verdict\n%s\n", strings.TrimSpace(sm.Message))
+		}
+	}
+	wtPath := l.worktreePath(cook.worktreeName)
+	baseRef := l.worktreeBaseRef()
+	if out, err := exec.Command("git", "-C", wtPath, "log", baseRef+"..HEAD", "--oneline").Output(); err == nil {
+		if commits := strings.TrimSpace(string(out)); commits != "" {
+			fmt.Fprintf(&body, "\n### Commits\n```\n%s\n```\n", commits)
+		}
+	}
+	if orderID != "" {
+		decisionRel := "docs/decisions/" + orderID + ".tsv"
+		if _, err := os.Stat(filepath.Join(wtPath, decisionRel)); err == nil {
+			fmt.Fprintf(&body, "\n### Decision Log\nSee `%s`.\n", decisionRel)
+		}
+	}
+
+	return worktree.PROpts{
+		OrderID: orderID,
+		Title:   title,
+		Body:    strings.TrimSpace(body.String()),
+		Base:    l.config.Worktree.Base,
+	}
 }
 
 // hasNextQualityStage reports whether the immediately following stage in the
@@ -115,8 +172,11 @@ func (l *Loop) handoffWorktreeForQuality(orderID string, stageIndex int) string 
 
 // qualityHandoffContext builds prompt context when a quality stage runs inside
 // a handed-off unmerged execution worktree.
-func qualityHandoffContext(worktreePath, name string) string {
-	out, err := exec.Command("git", "-C", worktreePath, "log", "main..HEAD", "--oneline").Output()
+func qualityHandoffContext(worktreePath, name, baseRef string) string {
+	if strings.TrimSpace(baseRef) == "" {
+		baseRef = "main"
+	}
+	out, err := exec.Command("git", "-C", worktreePath, "log", baseRef+"..HEAD", "--oneline").Output()
 	if err != nil {
 		return ""
 	}
@@ -126,13 +186,13 @@ func qualityHandoffContext(worktreePath, name string) string {
 	}
 	commits := strings.Split(lines, "\n")
 	return fmt.Sprintf(
-		"You are reviewing the unmerged execution worktree %q (%d commit(s) ahead of main):\n%s\n\nInspect `git diff main..HEAD` directly. Do not commit code changes on this branch.",
-		name, len(commits), lines,
+		"You are reviewing the unmerged execution worktree %q (%d commit(s) ahead of %s):\n%s\n\nInspect `git diff %s..HEAD` directly. Do not commit code changes on this branch.",
+		name, len(commits), baseRef, lines, baseRef,
 	)
 }
 
-// refreshStaleCleanWorktree recreates a reused worktree/branch at current main
-// when it has zero unmerged commits, a clean working tree, and sits behind main.
+// refreshStaleCleanWorktree recreates a reused worktree/branch at current base
+// when it has zero unmerged commits, a clean working tree, and sits behind base.
 func (l *Loop) refreshStaleCleanWorktree(name string) (bool, error) {
 	hasUnmerged, err := l.deps.Worktree.HasUnmergedCommits(name)
 	if err != nil || hasUnmerged {
@@ -143,7 +203,8 @@ func (l *Loop) refreshStaleCleanWorktree(name string) (bool, error) {
 	if err != nil || strings.TrimSpace(string(statusOut)) != "" {
 		return false, nil
 	}
-	behindOut, err := exec.Command("git", "-C", wtPath, "rev-list", "--count", "HEAD..main").Output()
+	baseRef := l.worktreeBaseRef()
+	behindOut, err := exec.Command("git", "-C", wtPath, "rev-list", "--count", "HEAD.."+baseRef).Output()
 	if err != nil {
 		return false, nil
 	}

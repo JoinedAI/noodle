@@ -19,11 +19,12 @@ import (
 
 type noOpWorktree struct{}
 
-func (noOpWorktree) Create(string, ...worktree.CreateOpts) error   { return nil }
-func (noOpWorktree) Merge(string, ...worktree.MergeOpts) error     { return nil }
-func (noOpWorktree) MergeRemoteBranch(string) error                { return nil }
-func (noOpWorktree) Cleanup(string, ...worktree.CleanupOpts) error { return nil }
-func (noOpWorktree) HasUnmergedCommits(string) (bool, error)       { return false, nil }
+func (noOpWorktree) Create(string, ...worktree.CreateOpts) error     { return nil }
+func (noOpWorktree) Merge(string, ...worktree.MergeOpts) error       { return nil }
+func (noOpWorktree) MergeRemoteBranch(string) error                  { return nil }
+func (noOpWorktree) LandPR(string, worktree.PROpts) (string, error)  { return "", nil }
+func (noOpWorktree) Cleanup(string, ...worktree.CleanupOpts) error   { return nil }
+func (noOpWorktree) HasUnmergedCommits(string) (bool, error)         { return false, nil }
 
 func defaultDependencies(projectDir, runtimeDir, noodleBin string, cfg config.Config, logger *slog.Logger, sink dispatcher.SessionEventSink) Dependencies {
 	resolver := skill.Resolver{SearchPaths: cfg.Skills.Paths}
@@ -81,6 +82,9 @@ func defaultDependencies(projectDir, runtimeDir, noodleBin string, cfg config.Co
 		wtApp.PostCreate = cfg.Worktree.PostCreate
 		wtApp.PostMerge = cfg.Worktree.PostMerge
 		wtApp.SkipDepInstall = cfg.Worktree.SkipDepInstall
+		wtApp.BaseRef = cfg.Worktree.Base
+		wtApp.Remote = cfg.Worktree.Remote
+		wtApp.PRBranchPrefix = cfg.Worktree.PRBranchPrefix
 		wt = wtApp
 	} else {
 		wt = noOpWorktree{}

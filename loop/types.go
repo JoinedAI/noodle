@@ -102,6 +102,7 @@ type StageResult struct {
 // cookIdentity holds the fields shared across all cook handle types.
 type cookIdentity struct {
 	orderID    string
+	orderTitle string
 	stageIndex int
 	stage      Stage
 	plan       []string
@@ -133,6 +134,7 @@ type WorktreeManager interface {
 	Create(name string, opts ...worktree.CreateOpts) error
 	Merge(name string, opts ...worktree.MergeOpts) error
 	MergeRemoteBranch(branch string) error
+	LandPR(name string, opts worktree.PROpts) (string, error)
 	Cleanup(name string, opts ...worktree.CleanupOpts) error
 	HasUnmergedCommits(name string) (bool, error)
 }

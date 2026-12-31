@@ -37,9 +37,14 @@ func (a *App) Create(name string, opts ...CreateOpts) error {
 	}
 
 	a.info(fmt.Sprintf("Creating worktree at %s...", wtPath))
+	from := o.From
+	if from == "" && a.BaseRef != "" {
+		a.fetchBaseRef(a.BaseRef)
+		from = a.BaseRef
+	}
 	addArgs := []string{"worktree", "add", wtPath, "-b", name}
-	if o.From != "" {
-		addArgs = append(addArgs, o.From)
+	if from != "" {
+		addArgs = append(addArgs, from)
 	}
 	if err := a.gitRunWithDetails(addArgs...); err != nil {
 		// Reuse an existing local branch if it already exists but has no worktree path.

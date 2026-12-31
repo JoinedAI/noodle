@@ -38,6 +38,45 @@ post_merge = "echo merged"
 	if len(cfg.Agents.Agy.Args) != 1 || cfg.Agents.Agy.Args[0] != "--no-server" {
 		t.Fatalf("unexpected agy args: %#v", cfg.Agents.Agy.Args)
 	}
+	if cfg.Worktree.Landing != "local" || cfg.Worktree.IsPRLanding() {
+		t.Fatalf("default landing = %q, want local", cfg.Worktree.Landing)
+	}
+}
+
+func TestParseWorktreePRLandingConfig(t *testing.T) {
+	tomlPayload := `
+mode = "auto"
+
+[worktree]
+landing = "pr"
+base = "origin/main"
+remote = "origin"
+pr_branch_prefix = "factory/"
+`
+	cfg, validation, err := parseAndValidateForTest(tomlPayload)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !validation.CanSpawn() {
+		t.Fatalf("unexpected fatals: %#v", validation.Fatals())
+	}
+	if !cfg.Worktree.IsPRLanding() || cfg.Worktree.Landing != "pr" {
+		t.Fatalf("landing = %q, want pr", cfg.Worktree.Landing)
+	}
+	if cfg.Worktree.Base != "origin/main" || cfg.Worktree.Remote != "origin" || cfg.Worktree.PRBranchPrefix != "factory/" {
+		t.Fatalf("unexpected worktree PR config: %#v", cfg.Worktree)
+	}
+
+	badCfg, badVal, err := parseAndValidateForTest("[worktree]\nlanding = \"bogus\"\n")
+	if err != nil {
+		t.Fatalf("parse bogus landing: %v", err)
+	}
+	if badCfg.Worktree.Landing != "local" {
+		t.Fatalf("normalized landing = %q, want local", badCfg.Worktree.Landing)
+	}
+	if len(badVal.Diagnostics) == 0 {
+		t.Fatal("expected normalization diagnostic for invalid worktree.landing")
+	}
 }
 
 func parseAndValidateForTest(payload string) (Config, ValidationResult, error) {

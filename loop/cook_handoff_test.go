@@ -296,3 +296,112 @@ func TestRefreshStaleCleanWorktreeRebasesToMain(t *testing.T) {
 		t.Fatalf("refreshed worktree README = %q, want v2", string(content))
 	}
 }
+
+func TestPRLanding2x2MatrixSupervisedAndAuto(t *testing.T) {
+	for _, runMode := range []string{"supervised", "auto"} {
+		t.Run(runMode+"+pr", func(t *testing.T) {
+			projectDir := t.TempDir()
+			runtimeDir := filepath.Join(projectDir, ".noodle")
+			if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+				t.Fatalf("mkdir runtime: %v", err)
+			}
+
+			cfg := config.DefaultConfig()
+			cfg.Mode = runMode
+			cfg.Worktree.Landing = "pr"
+			cfg.Worktree.Base = "origin/main"
+			cfg.Adapters = map[string]config.AdapterConfig{
+				"backlog": {
+					Skill: "backlog",
+					Scripts: map[string]string{
+						"review": "adapters/backlog-review",
+						"done":   "adapters/backlog-done",
+					},
+				},
+			}
+
+			wt := &fakeWorktree{
+				hasUnmergedCommits: map[string]bool{"joi-10-0-execute": true},
+				prURL:              "https://github.com/JoinedAI/app/pull/42",
+			}
+			rt := newMockRuntime()
+			adapterRunner := &fakeAdapterRunner{}
+			l := New(projectDir, "noodle", cfg, Dependencies{
+				Runtimes: map[string]loopruntime.Runtime{"process": rt},
+				Worktree: wt,
+				Adapter:  adapterRunner,
+				Mise:     &fakeMise{},
+				Monitor:  fakeMonitor{},
+				Registry: handoffTestRegistry(),
+				Now:      time.Now,
+			})
+			l.mergeQueue = nil
+
+			order := Order{
+				ID:     "JOI-10",
+				Title:  "Clean up helper",
+				Status: OrderStatusActive,
+				Stages: []Stage{
+					{TaskKey: "execute", Skill: "execute", Provider: "claude", Model: "claude-opus-5-6", Status: StageStatusPending},
+					{TaskKey: "quality", Skill: "quality", Provider: "codex", Model: "gpt-6.3-astra", Status: StageStatusPending},
+				},
+			}
+			writeTestOrders(t, runtimeDir, OrdersFile{Orders: []Order{order}})
+			l.syncCanonicalOrderFromLegacy(order)
+
+			// Stage 0 (execute) completes -> defers to quality in both supervised and auto.
+			if err := l.spawnCook(context.Background(), dispatchCandidate{OrderID: "JOI-10", StageIndex: 0, Stage: order.Stages[0]}, order, spawnOptions{}); err != nil {
+				t.Fatalf("spawn execute: %v", err)
+			}
+			execCook := l.cooks.activeCooksByOrder["JOI-10"]
+			delete(l.cooks.activeCooksByOrder, "JOI-10")
+			if err := l.handleCompletion(context.Background(), execCook, StageResultCompleted, "completed"); err != nil {
+				t.Fatalf("complete execute: %v", err)
+			}
+			if len(wt.prLanded) != 0 {
+				t.Fatalf("PR opened before quality stage: %#v", wt.prLanded)
+			}
+
+			// Stage 1 (quality) runs on execute's worktree and completes cleanly.
+			if err := l.spawnCook(context.Background(), dispatchCandidate{OrderID: "JOI-10", StageIndex: 1, Stage: order.Stages[1]}, order, spawnOptions{}); err != nil {
+				t.Fatalf("spawn quality: %v", err)
+			}
+			qualCook := l.cooks.activeCooksByOrder["JOI-10"]
+			delete(l.cooks.activeCooksByOrder, "JOI-10")
+			if err := l.handleCompletion(context.Background(), qualCook, StageResultCompleted, "completed"); err != nil {
+				t.Fatalf("complete quality: %v", err)
+			}
+
+			if runMode == "supervised" {
+				if len(wt.prLanded) != 0 {
+					t.Fatalf("supervised+pr opened PR before human approval: %#v", wt.prLanded)
+				}
+				if _, ok := l.cooks.pendingReview["JOI-10"]; !ok {
+					t.Fatal("supervised+pr did not park for human approval")
+				}
+				if err := l.controlMerge("JOI-10"); err != nil {
+					t.Fatalf("controlMerge: %v", err)
+				}
+			}
+
+			if len(wt.prLanded) != 1 || wt.prLanded[0].OrderID != "JOI-10" || wt.prLanded[0].Title != "[JOI-10] Clean up helper" {
+				t.Fatalf("prLanded = %#v, want 1 PR for JOI-10", wt.prLanded)
+			}
+			if len(wt.merged) != 0 {
+				t.Fatalf("local Merge called in PR mode: %#v", wt.merged)
+			}
+			if len(adapterRunner.doneCalls) != 0 {
+				t.Fatalf("backlog done called in PR mode (PR merge should close ticket): %#v", adapterRunner.doneCalls)
+			}
+			foundPRComment := false
+			for _, call := range adapterRunner.reviewCalls {
+				if call == "JOI-10 Opened PR: https://github.com/JoinedAI/app/pull/42" {
+					foundPRComment = true
+				}
+			}
+			if !foundPRComment {
+				t.Fatalf("expected review hook with PR URL, got %#v", adapterRunner.reviewCalls)
+			}
+		})
+	}
+}

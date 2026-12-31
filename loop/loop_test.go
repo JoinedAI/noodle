@@ -25,6 +25,9 @@ type fakeWorktree struct {
 	created            []string
 	merged             []string
 	remoteMerged       []string
+	prLanded           []worktree.PROpts
+	prURL              string
+	prErr              error
 	cleaned            []string
 	mergeErr           error
 	remoteMergeErr     error
@@ -50,6 +53,16 @@ func (f *fakeWorktree) MergeRemoteBranch(branch string) error {
 	f.remoteMerged = append(f.remoteMerged, branch)
 	return f.remoteMergeErr
 }
+func (f *fakeWorktree) LandPR(_ string, opts worktree.PROpts) (string, error) {
+	f.prLanded = append(f.prLanded, opts)
+	if f.prErr != nil {
+		return "", f.prErr
+	}
+	if f.prURL != "" {
+		return f.prURL, nil
+	}
+	return "https://github.com/example/repo/pull/1", nil
+}
 func (f *fakeWorktree) Cleanup(name string, _ ...worktree.CleanupOpts) error {
 	f.cleaned = append(f.cleaned, name)
 	return nil
@@ -64,12 +77,16 @@ func (f *fakeWorktree) HasUnmergedCommits(name string) (bool, error) {
 }
 
 type fakeAdapterRunner struct {
-	doneCalls []string
+	doneCalls   []string
+	reviewCalls []string
 }
 
 func (f *fakeAdapterRunner) Run(_ context.Context, adapterName, action string, opts adapter.RunOptions) (string, error) {
 	if adapterName == "backlog" && action == "done" && len(opts.Args) > 0 {
 		f.doneCalls = append(f.doneCalls, opts.Args[0])
+	}
+	if adapterName == "backlog" && action == "review" && len(opts.Args) > 0 {
+		f.reviewCalls = append(f.reviewCalls, strings.Join(opts.Args, " "))
 	}
 	return "", nil
 }

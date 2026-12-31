@@ -24,11 +24,21 @@ type Config struct {
 	Worktree    WorktreeConfig           `toml:"worktree"`
 }
 
-// WorktreeConfig controls worktree lifecycle hooks and dependency installation.
+// WorktreeConfig controls worktree lifecycle hooks, dependency installation, and landing target.
 type WorktreeConfig struct {
 	PostCreate     string `toml:"post_create"`
 	PostMerge      string `toml:"post_merge"`
 	SkipDepInstall bool   `toml:"skip_dep_install"`
+	Landing        string `toml:"landing"`          // "local" (default) or "pr"
+	Base           string `toml:"base"`             // optional base ref for new worktrees (e.g. "origin/main")
+	Remote         string `toml:"remote"`           // git remote name for PR landing (default "origin")
+	PRBranchPrefix string `toml:"pr_branch_prefix"` // remote branch prefix for PRs (default "noodle/")
+}
+
+// IsPRLanding reports whether completed worktrees land as remote GitHub PRs
+// instead of merging into local main.
+func (c WorktreeConfig) IsPRLanding() bool {
+	return stringx.Normalize(c.Landing) == "pr"
 }
 
 type AdapterConfig struct {
