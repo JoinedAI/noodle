@@ -77,9 +77,13 @@ func (b *Builder) Build(ctx context.Context, activeSummary ActiveSummary, recent
 		recentHistory = []HistoryItem{}
 	}
 
+	activeWork := activeSummary.Total - activeSummary.ByTaskKey["schedule"]
+	if activeWork < 0 {
+		activeWork = 0
+	}
 	resources := ResourceSnapshot{
 		MaxConcurrency: b.config.Concurrency.MaxConcurrency,
-		Active:         activeSummary.Total,
+		Active:         activeWork,
 	}
 	resources.Available = resources.MaxConcurrency - resources.Active
 	if resources.Available < 0 {

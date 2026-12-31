@@ -32,12 +32,27 @@ type spawnOptions struct {
 	displayName string // preserved across retries; empty = compute from session ID
 }
 
+func (l *Loop) activeWorkOrderCount() int {
+	count := 0
+	for _, cook := range l.cooks.activeCooksByOrder {
+		if cook != nil && !isScheduleStage(cook.stage) {
+			count++
+		}
+	}
+	for orderID := range l.cooks.adoptedTargets {
+		if !strings.EqualFold(strings.TrimSpace(orderID), scheduleOrderID) {
+			count++
+		}
+	}
+	return count
+}
+
 func (l *Loop) atMaxConcurrency() bool {
 	maxCooks := l.config.Concurrency.MaxConcurrency
 	if maxCooks <= 0 {
 		maxCooks = 1
 	}
-	return len(l.cooks.activeCooksByOrder)+len(l.cooks.adoptedTargets) >= maxCooks
+	return l.activeWorkOrderCount() >= maxCooks
 }
 
 func (l *Loop) spawnCook(ctx context.Context, cand dispatchCandidate, order Order, opts spawnOptions) error {

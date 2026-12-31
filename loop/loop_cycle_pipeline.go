@@ -211,6 +211,12 @@ func (l *Loop) ensureScheduleIfNeeded(brief mise.Brief, orders *OrdersFile, mise
 			return idle, err
 		}
 	}
+	if backlogChanged, summary := l.detectBacklogChange(brief.Backlog); backlogChanged {
+		l.scheduleNothingUntil = time.Time{}
+		if l.hasActiveScheduleCook() {
+			l.notifySchedulerBacklogChanged(summary)
+		}
+	}
 	if miseChanged && !l.hasActiveScheduleCook() && !hasScheduleOrder(*orders) {
 		orders.Orders = append(orders.Orders, scheduleOrder(l.config, ""))
 		if err := l.writeOrdersState(*orders); err != nil {
@@ -430,8 +436,8 @@ func (l *Loop) spawnPlannedCandidates(ctx context.Context, candidates []dispatch
 		orderMap[o.ID] = o
 	}
 	for _, cand := range candidates {
-		if l.atMaxConcurrency() {
-			break
+		if !isScheduleStage(cand.Stage) && l.atMaxConcurrency() {
+			continue
 		}
 		order, ok := orderMap[cand.OrderID]
 		if !ok {

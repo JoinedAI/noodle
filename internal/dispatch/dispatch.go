@@ -32,16 +32,46 @@ type completionEventPayload struct {
 	ExitCode   *int   `json:"exit_code"`
 }
 
+func isScheduleOrderNode(order state.OrderNode) bool {
+	if strings.EqualFold(strings.TrimSpace(order.OrderID), "schedule") {
+		return true
+	}
+	if len(order.Stages) == 0 {
+		return false
+	}
+	for _, stage := range order.Stages {
+		tk := strings.ToLower(strings.TrimSpace(stage.TaskKey))
+		sk := strings.ToLower(strings.TrimSpace(stage.Skill))
+		if tk != "schedule" && sk != "schedule" {
+			return false
+		}
+	}
+	return true
+}
+
 // PlanDispatches scans canonical state and returns dispatch candidates plus
 // blocked reasons. blockedOrders are external blockers such as ticket ownership
 // or pending review that should prevent dispatch before capacity is applied.
+// Capacity counts active work orders only — the persistent scheduler and orders
+// parked in StageReview do not consume work-order concurrency slots.
 func PlanDispatches(s state.State, maxConcurrent int, blockedOrders map[string]string) DispatchPlan {
 	if maxConcurrent < 0 {
 		maxConcurrent = 0
 	}
 
 	busyIndex := s.OrderBusyIndex()
-	capacity := maxConcurrent - len(busyIndex)
+	activeWorkBusy := 0
+	for orderID, stageIdx := range busyIndex {
+		order, ok := s.Orders[orderID]
+		if !ok || isScheduleOrderNode(order) {
+			continue
+		}
+		if stageIdx >= 0 && stageIdx < len(order.Stages) && order.Stages[stageIdx].Status == state.StageReview {
+			continue
+		}
+		activeWorkBusy++
+	}
+	capacity := maxConcurrent - activeWorkBusy
 	if capacity < 0 {
 		capacity = 0
 	}
@@ -51,6 +81,7 @@ func PlanDispatches(s state.State, maxConcurrent int, blockedOrders map[string]s
 		Blocked:           make([]BlockedCandidate, 0),
 		CapacityRemaining: capacity,
 	}
+	workCandidates := 0
 
 	orderIDs := sortedOrderIDs(s.Orders)
 	for _, orderID := range orderIDs {
@@ -104,7 +135,8 @@ func PlanDispatches(s state.State, maxConcurrent int, blockedOrders map[string]s
 			continue
 		}
 
-		if len(plan.Candidates) >= capacity {
+		isSched := isScheduleOrderNode(order)
+		if !isSched && workCandidates >= capacity {
 			plan.Blocked = append(plan.Blocked, BlockedCandidate{
 				OrderID:    orderID,
 				StageIndex: stageIndex,
@@ -119,9 +151,12 @@ func PlanDispatches(s state.State, maxConcurrent int, blockedOrders map[string]s
 			Stage:      stage,
 			Runtime:    resolvedRuntimeName(stage.Runtime),
 		})
+		if !isSched {
+			workCandidates++
+		}
 	}
 
-	plan.CapacityRemaining = capacity - len(plan.Candidates)
+	plan.CapacityRemaining = capacity - workCandidates
 	if plan.CapacityRemaining < 0 {
 		plan.CapacityRemaining = 0
 	}

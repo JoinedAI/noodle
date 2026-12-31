@@ -224,9 +224,11 @@ type Loop struct {
 	effectLedger *reducer.EffectLedger
 	eventCounter atomic.Uint64
 
-	reconciledFailures []reconciledFailure
-	lastMiseWarnings   []string
-	lastPRReconcile    time.Time
+	reconciledFailures     []reconciledFailure
+	lastMiseWarnings       []string
+	lastPRReconcile        time.Time
+	lastBacklogFingerprint string
+	lastBacklogItems       map[string]string
 
 	lastLoopFailure *LoopFailureEnvelope
 
