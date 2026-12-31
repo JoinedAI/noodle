@@ -68,6 +68,8 @@ export function ReviewBanner({ review }: { review: PendingReviewItem }) {
       {showFeedback && (
         <div className="mb-3">
           <input
+            id="review-banner-feedback"
+            name="review-banner-feedback"
             type="text"
             className="w-full px-2 py-1.5 font-body text-xs border border-border-subtle bg-transparent text-text-primary outline-none focus:border-accent"
             placeholder="What needs to change?"

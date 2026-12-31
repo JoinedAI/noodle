@@ -89,7 +89,12 @@ func (l *Loop) buildPROpts(cook *cookHandle) worktree.PROpts {
 
 	var body strings.Builder
 	if orderID != "" {
-		fmt.Fprintf(&body, "Linear: `%s`\n", orderID)
+		order, hasOrder := l.canonical.Orders[orderID]
+		if hasOrder && isPlanOnlyOrder(order) {
+			fmt.Fprintf(&body, "Refs %s\n", orderID)
+		} else {
+			fmt.Fprintf(&body, "Closes %s\n", orderID)
+		}
 	}
 	if len(cook.plan) > 0 {
 		fmt.Fprintf(&body, "Spec: `%s`\n", strings.Join(cook.plan, "`, `"))

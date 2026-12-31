@@ -11,21 +11,18 @@ function ReviewReport({ review }: { review: PendingReviewItem }) {
       <header className="feed-header">
         <div className="feed-title">
           Quality Review:{" "}
-          <span className="review-session-name">{review.session_id || review.order_id}</span>
+          <span className="review-session-name">{review.order_id}</span>
           {review.task_key && <span className="feed-badge badge-task">{review.task_key}</span>}
         </div>
-        {review.reason && (
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: 12,
-              color: "var(--color-text-tertiary)",
-            }}
-          >
-            {review.reason}
-          </span>
-        )}
+        {review.session_id && <span className="review-header-session">{review.session_id}</span>}
       </header>
+
+      {review.reason && (
+        <div className="review-reason-banner" role="status">
+          <div className="review-reason-label">Review Notes</div>
+          <div className="review-reason-text">{review.reason}</div>
+        </div>
+      )}
 
       <section className="review-section">
         <h2 className="review-section-title">Generated Diff</h2>
@@ -137,6 +134,8 @@ function ReviewActions({ review }: { review: PendingReviewItem }) {
         )}
         {showFeedback && (
           <input
+            id="review-feedback"
+            name="review-feedback"
             type="text"
             className="review-feedback-input"
             placeholder="What needs to change?"
@@ -226,7 +225,11 @@ export function ReviewList() {
   }
 
   return (
-    <div className="grid grid-cols-[1fr_300px] h-full overflow-hidden">
+    <div
+      className={`grid grid-cols-[1fr_300px] h-full overflow-hidden${
+        reviews.length > 1 ? " grid-rows-[auto_1fr]" : ""
+      }`}
+    >
       {reviews.length > 1 && (
         <div className="review-tab-bar" role="tablist">
           {reviews.map((r, i) => (

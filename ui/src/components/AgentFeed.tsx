@@ -113,21 +113,21 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
     send({ action: "stop", name: sessionId });
   }
 
-  // Find a non-terminal, advanceable order matching this session so "Mark Complete"
-  // never appears on already-completed, cancelled, or failed orders.
+  // Find a non-terminal order whose stage matching this session is actively
+  // advanceable so "Mark Complete" never appears on completed, review, or
+  // terminal sessions (where backend `advance` would reject or orphan reviews).
   const orderForSession = snapshot.orders.find(
     (o) =>
       o.status !== "completed" &&
       o.status !== "cancelled" &&
       o.status !== "failed" &&
-      o.stages.some((s) => s.session_id === sessionId) &&
       o.stages.some(
         (s) =>
-          s.status === "active" ||
-          s.status === "running" ||
-          s.status === "dispatching" ||
-          s.status === "pending" ||
-          s.status === "review",
+          s.session_id === sessionId &&
+          (s.status === "active" ||
+            s.status === "running" ||
+            s.status === "dispatching" ||
+            s.status === "merging"),
       ),
   );
 
@@ -204,6 +204,8 @@ export function AgentFeed({ sessionId }: { sessionId: string }) {
         <div className="input-row">
           <div className="input-row-field">
             <textarea
+              id="agent-steer-input"
+              name="agent-steer-input"
               ref={textareaRef}
               value={input}
               onChange={(e) => {

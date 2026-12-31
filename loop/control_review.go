@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/poteto/noodle/internal/ingest"
+	"github.com/poteto/noodle/internal/state"
 	"github.com/poteto/noodle/worktree"
 )
 
@@ -28,6 +29,7 @@ func (l *Loop) controlMerge(orderID string) error {
 		orderStatus:  OrderStatusActive,
 		worktreeName: pending.worktreeName,
 		worktreePath: pending.worktreePath,
+		autoMergePR:  l.config.Worktree.IsPRLanding() && l.canonical.Mode == state.RunModeAuto,
 		session:      &adoptedSession{id: pending.sessionID, status: "completed"},
 	}
 	canMerge, err := l.worktreeHasChanges(cook)

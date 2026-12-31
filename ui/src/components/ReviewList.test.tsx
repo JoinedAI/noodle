@@ -43,4 +43,18 @@ describe("ReviewList", () => {
     expect(screen.getByText(/Quality Review:/)).toBeInTheDocument();
     expect(screen.getByText("o-1")).toBeInTheDocument();
   });
+
+  it("renders long review reason outside the fixed-height header", () => {
+    const reason = "Rejected: 1. spec citation mismatch. 2. owner record missing.";
+    mockSnapshot = buildSnapshot({
+      pending_reviews: [buildReview({ order_id: "JOI-11", session_id: "sess-11", reason })],
+      pending_review_count: 1,
+    });
+
+    const { container } = render(<ReviewList />);
+    const header = container.querySelector("header.feed-header");
+    const banner = container.querySelector(".review-reason-banner");
+    expect(header?.textContent).not.toContain(reason);
+    expect(banner?.textContent).toContain(reason);
+  });
 });
