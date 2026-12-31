@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/poteto/noodle/adapter"
 	"github.com/poteto/noodle/event"
 	"github.com/poteto/noodle/internal/ingest"
 	"github.com/poteto/noodle/internal/mode"
@@ -136,14 +135,16 @@ func (l *Loop) handleCompletion(ctx context.Context, cook *cookHandle, resultSta
 		}
 		gate := mode.ModeGate{}
 		canAutoMerge := gate.CanAutoMerge(l.canonical.Mode)
-		if canMerge && !canAutoMerge {
+		isPRLanding := l.config.Worktree.IsPRLanding()
+		if canMerge && !canAutoMerge && !isPRLanding {
 			reason := gate.BlockedReason(l.canonical.Mode, mode.ActionAutoMerge)
 			if reason == "" {
 				reason = "merge requires review"
 			}
 			return l.parkPendingReview(cook, reason)
 		}
-		mergeable := canMerge && canAutoMerge
+		mergeable := canMerge && (canAutoMerge || isPRLanding)
+		cook.autoMergePR = isPRLanding && canAutoMerge
 		if err := l.emitEventChecked(ingest.EventStageCompleted, l.mergeLifecyclePayload(cook, mergeable)); err != nil {
 			return err
 		}
@@ -339,13 +340,9 @@ func (l *Loop) advanceAndPersist(ctx context.Context, cook *cookHandle, message 
 				l.logger.Warn("schedule bootstrap completed but schedule skill is still missing")
 			}
 		}
-		// Final stage of a non-failing order — fire adapter "done" unless plan-only.
-		if l.shouldCloseBacklogOnComplete(cook.orderID) {
-			if _, err := l.deps.Adapter.Run(ctx, "backlog", "done", adapter.RunOptions{Args: []string{cook.orderID}}); err != nil {
-				if !isMissingAdapter(err) {
-					return err
-				}
-			}
+		// Final stage of a non-failing order — fire adapter "done" unless plan-only or unmerged PR.
+		if err := l.runBacklogDoneIfEligible(ctx, cook); err != nil {
+			return err
 		}
 	}
 	return nil

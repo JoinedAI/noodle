@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/poteto/noodle/adapter"
 	"github.com/poteto/noodle/internal/ingest"
 	"github.com/poteto/noodle/internal/state"
 	"github.com/poteto/noodle/worktree"
@@ -38,18 +39,35 @@ func isPlanOnlyOrder(order state.OrderNode) bool {
 
 // shouldCloseBacklogOnComplete reports whether completing orderID should fire
 // the backlog "done" adapter. Plan-only orders only land a specification, and
-// PR landing leaves the ticket In Review until the GitHub PR merges.
+// supervised PR landing opens an unmerged PR leaving the ticket In Review until
+// a human merges it on GitHub (auto + pr merges the PR and closes the ticket).
 func (l *Loop) shouldCloseBacklogOnComplete(orderID string) bool {
-	if l.config.Worktree.IsPRLanding() {
-		l.logger.Info("skipping backlog done in PR landing mode", "order", orderID)
-		return false
-	}
 	order, ok := l.canonical.Orders[orderID]
 	if ok && isPlanOnlyOrder(order) {
 		l.logger.Info("skipping backlog done for plan-only order", "order", orderID)
 		return false
 	}
+	if l.config.Worktree.IsPRLanding() && l.canonical.Mode != state.RunModeAuto {
+		l.logger.Info("skipping backlog done in supervised PR landing mode", "order", orderID)
+		return false
+	}
 	return true
+}
+
+func (l *Loop) runBacklogDoneIfEligible(ctx context.Context, cook *cookHandle) error {
+	if !l.shouldCloseBacklogOnComplete(cook.orderID) {
+		return nil
+	}
+	doneArgs := []string{cook.orderID}
+	if cook.landedPRURL != "" {
+		doneArgs = append(doneArgs, "Merged PR: "+cook.landedPRURL)
+	}
+	if _, err := l.deps.Adapter.Run(ctx, "backlog", "done", adapter.RunOptions{Args: doneArgs}); err != nil {
+		if !isMissingAdapter(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l *Loop) worktreeBaseRef() string {
@@ -96,10 +114,11 @@ func (l *Loop) buildPROpts(cook *cookHandle) worktree.PROpts {
 	}
 
 	return worktree.PROpts{
-		OrderID: orderID,
-		Title:   title,
-		Body:    strings.TrimSpace(body.String()),
-		Base:    l.config.Worktree.Base,
+		OrderID:   orderID,
+		Title:     title,
+		Body:      strings.TrimSpace(body.String()),
+		Base:      l.config.Worktree.Base,
+		AutoMerge: cook.autoMergePR,
 	}
 }
 

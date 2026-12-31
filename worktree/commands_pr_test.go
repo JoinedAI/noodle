@@ -110,3 +110,71 @@ func TestLandPRPushesBranchOpensPRAndLeavesDirtyMainUntouched(t *testing.T) {
 		t.Fatalf("primary checkout README modified: %q", string(gotReadme))
 	}
 }
+
+func TestExtractPRURLStripsHintFooter(t *testing.T) {
+	raw := "https://github.com/JoinedAI/app/pull/1\nhint: if you need to wait for this pull request...\n    gh event listen --resource https://github.com/JoinedAI/app/pull/1\n"
+	if got := extractPRURL(raw); got != "https://github.com/JoinedAI/app/pull/1" {
+		t.Fatalf("extractPRURL = %q, want clean URL", got)
+	}
+}
+
+func TestLandPRAutoMergeInvokesMerger(t *testing.T) {
+	tmp := t.TempDir()
+	remoteDir := filepath.Join(tmp, "origin.git")
+	repoDir := filepath.Join(tmp, "repo")
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git -C %s %v failed: %v\n%s", dir, args, err, string(out))
+		}
+	}
+	_ = os.MkdirAll(remoteDir, 0o755)
+	_ = os.MkdirAll(repoDir, 0o755)
+	runGit(remoteDir, "init", "--bare", "-b", "main")
+	runGit(repoDir, "init", "-b", "main")
+	runGit(repoDir, "config", "user.email", "test@example.com")
+	runGit(repoDir, "config", "user.name", "Test")
+	runGit(repoDir, "remote", "add", "origin", remoteDir)
+	_ = os.WriteFile(filepath.Join(repoDir, "a.txt"), []byte("v1\n"), 0o644)
+	runGit(repoDir, "add", "a.txt")
+	runGit(repoDir, "commit", "-m", "init")
+	runGit(repoDir, "push", "-u", "origin", "main")
+
+	var mergedURL, mergedMethod string
+	app := &App{
+		Root:           repoDir,
+		Quiet:          true,
+		SkipDepInstall: true,
+		BaseRef:        "origin/main",
+		PRCreator: func(_, _, _, _, _ string) (string, error) {
+			return "https://github.com/JoinedAI/app/pull/7\nhint: ignore me\n", nil
+		},
+		PRMerger: func(_, url, method string) error {
+			mergedURL, mergedMethod = url, method
+			return nil
+		},
+	}
+	if err := app.Create("joi-11-0-execute"); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	wtPath := WorktreePath(repoDir, "joi-11-0-execute")
+	_ = os.WriteFile(filepath.Join(wtPath, "b.txt"), []byte("v2\n"), 0o644)
+	runGit(wtPath, "add", "b.txt")
+	runGit(wtPath, "commit", "-m", "feat: add b")
+
+	url, err := app.LandPR("joi-11-0-execute", PROpts{
+		OrderID:   "JOI-11",
+		Title:     "[JOI-11] Add b",
+		AutoMerge: true,
+	})
+	if err != nil {
+		t.Fatalf("LandPR auto-merge: %v", err)
+	}
+	if url != "https://github.com/JoinedAI/app/pull/7" {
+		t.Fatalf("url = %q, want clean URL", url)
+	}
+	if mergedURL != "https://github.com/JoinedAI/app/pull/7" || mergedMethod != "rebase" {
+		t.Fatalf("PRMerger got (%q, %q), want (pull/7, rebase)", mergedURL, mergedMethod)
+	}
+}

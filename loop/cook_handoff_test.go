@@ -373,34 +373,37 @@ func TestPRLanding2x2MatrixSupervisedAndAuto(t *testing.T) {
 			}
 
 			if runMode == "supervised" {
-				if len(wt.prLanded) != 0 {
-					t.Fatalf("supervised+pr opened PR before human approval: %#v", wt.prLanded)
+				// supervised + pr: opens an unmerged PR directly (no double-approval in Noodle UI),
+				// posts PR URL via review hook, and keeps Linear open (no backlog-done).
+				if len(l.cooks.pendingReview) != 0 {
+					t.Fatalf("supervised+pr should open PR directly without parking locally: %#v", l.cooks.pendingReview)
 				}
-				if _, ok := l.cooks.pendingReview["JOI-10"]; !ok {
-					t.Fatal("supervised+pr did not park for human approval")
+				if len(wt.prLanded) != 1 || wt.prLanded[0].AutoMerge {
+					t.Fatalf("supervised+pr prLanded = %#v, want 1 PR with AutoMerge=false", wt.prLanded)
 				}
-				if err := l.controlMerge("JOI-10"); err != nil {
-					t.Fatalf("controlMerge: %v", err)
+				if len(adapterRunner.doneCalls) != 0 {
+					t.Fatalf("supervised+pr must not close Linear before human merges PR: %#v", adapterRunner.doneCalls)
 				}
-			}
-
-			if len(wt.prLanded) != 1 || wt.prLanded[0].OrderID != "JOI-10" || wt.prLanded[0].Title != "[JOI-10] Clean up helper" {
-				t.Fatalf("prLanded = %#v, want 1 PR for JOI-10", wt.prLanded)
+				foundPRComment := false
+				for _, call := range adapterRunner.reviewCalls {
+					if call == "JOI-10 Opened PR: https://github.com/JoinedAI/app/pull/42" {
+						foundPRComment = true
+					}
+				}
+				if !foundPRComment {
+					t.Fatalf("expected review hook with PR URL, got %#v", adapterRunner.reviewCalls)
+				}
+			} else {
+				// auto + pr: opens PR AND auto-merges on GitHub, then closes Linear via backlog-done.
+				if len(wt.prLanded) != 1 || !wt.prLanded[0].AutoMerge {
+					t.Fatalf("auto+pr prLanded = %#v, want 1 PR with AutoMerge=true", wt.prLanded)
+				}
+				if !slices.Equal(adapterRunner.doneCalls, []string{"JOI-10"}) {
+					t.Fatalf("auto+pr doneCalls = %#v, want [JOI-10]", adapterRunner.doneCalls)
+				}
 			}
 			if len(wt.merged) != 0 {
 				t.Fatalf("local Merge called in PR mode: %#v", wt.merged)
-			}
-			if len(adapterRunner.doneCalls) != 0 {
-				t.Fatalf("backlog done called in PR mode (PR merge should close ticket): %#v", adapterRunner.doneCalls)
-			}
-			foundPRComment := false
-			for _, call := range adapterRunner.reviewCalls {
-				if call == "JOI-10 Opened PR: https://github.com/JoinedAI/app/pull/42" {
-					foundPRComment = true
-				}
-			}
-			if !foundPRComment {
-				t.Fatalf("expected review hook with PR URL, got %#v", adapterRunner.reviewCalls)
 			}
 		})
 	}

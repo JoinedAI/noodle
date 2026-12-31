@@ -119,6 +119,8 @@ type cookHandle struct {
 	startedAt         time.Time
 	displayName       string // stable kitchen name, preserved across retries
 	dispatchedRuntime string // actual runtime used (may differ from stage.Runtime after fallback)
+	autoMergePR       bool   // when landing=pr and mode=auto, auto-merge the opened PR on GitHub
+	landedPRURL       string // URL returned by LandPR, used for backlog completion comment
 }
 
 // pendingReviewCook is a completed cook waiting for human merge/reject.

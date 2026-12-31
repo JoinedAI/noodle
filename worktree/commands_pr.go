@@ -9,10 +9,12 @@ import (
 
 // PROpts configures how LandPR pushes a worktree branch and creates/updates a GitHub PR.
 type PROpts struct {
-	OrderID string
-	Title   string
-	Body    string
-	Base    string // target base branch name on the remote (e.g. "main")
+	OrderID     string
+	Title       string
+	Body        string
+	Base        string // target base branch name on the remote (e.g. "main")
+	AutoMerge   bool   // merge the PR on GitHub immediately after opening (auto + pr mode)
+	MergeMethod string // "rebase" (default), "squash", or "merge"
 }
 
 // baseRef returns the git ref used for creating worktrees and counting unmerged commits.
@@ -135,6 +137,21 @@ func (a *App) LandPR(name string, opts PROpts) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create PR for %s: %w", remoteBranch, err)
 	}
+	prURL = extractPRURL(prURL)
+
+	if opts.AutoMerge && prURL != "" {
+		method := strings.ToLower(strings.TrimSpace(opts.MergeMethod))
+		if method == "" {
+			method = "rebase"
+		}
+		merger := a.PRMerger
+		if merger == nil {
+			merger = defaultGHPRMerger
+		}
+		if err := merger(a.Root, prURL, method); err != nil {
+			return prURL, fmt.Errorf("auto-merge PR %s: %w", prURL, err)
+		}
+	}
 
 	warnings := a.cleanupWorktreeAndBranch(wtPath, mergeBranch, true)
 	if err := a.runPRPostMergeHook(name, prURL); err != nil {
@@ -184,11 +201,24 @@ func sanitizePRBranchSlug(raw string) string {
 	return strings.Trim(b.String(), "-.")
 }
 
+func extractPRURL(raw string) string {
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "https://") || strings.HasPrefix(trimmed, "http://") {
+			fields := strings.Fields(trimmed)
+			if len(fields) > 0 {
+				return fields[0]
+			}
+		}
+	}
+	return strings.TrimSpace(raw)
+}
+
 func defaultGHPRCreator(root, base, head, title, body string) (string, error) {
 	listCmd := exec.Command("gh", "pr", "list", "--head", head, "--state", "open", "--json", "url", "--jq", ".[0].url")
 	listCmd.Dir = root
 	if out, err := listCmd.Output(); err == nil {
-		if existing := strings.TrimSpace(string(out)); existing != "" {
+		if existing := extractPRURL(string(out)); existing != "" {
 			editCmd := exec.Command("gh", "pr", "edit", existing, "--title", title, "--body", body)
 			editCmd.Dir = root
 			_ = editCmd.Run()
@@ -198,11 +228,34 @@ func defaultGHPRCreator(root, base, head, title, body string) (string, error) {
 
 	createCmd := exec.Command("gh", "pr", "create", "--base", base, "--head", head, "--title", title, "--body", body)
 	createCmd.Dir = root
-	out, err := createCmd.CombinedOutput()
+	var stderr strings.Builder
+	createCmd.Stderr = &stderr
+	out, err := createCmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("gh pr create: %w: %s", err, strings.TrimSpace(string(out)))
+		detail := strings.TrimSpace(stderr.String())
+		if detail == "" {
+			detail = strings.TrimSpace(string(out))
+		}
+		return "", fmt.Errorf("gh pr create: %w: %s", err, detail)
 	}
-	return strings.TrimSpace(string(out)), nil
+	return extractPRURL(string(out)), nil
+}
+
+func defaultGHPRMerger(root, prURL, method string) error {
+	flag := "--rebase"
+	switch method {
+	case "squash":
+		flag = "--squash"
+	case "merge":
+		flag = "--merge"
+	}
+	mergeCmd := exec.Command("gh", "pr", "merge", prURL, flag, "--delete-branch")
+	mergeCmd.Dir = root
+	out, err := mergeCmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("gh pr merge %s: %w: %s", prURL, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 func (a *App) runPRPostMergeHook(wtName, prURL string) error {
