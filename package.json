@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "setup": "pnpm install",
-    "build": "pnpm --filter noodle-ui build && go build -o ./bin/noodle .",
+    "build": "pnpm --filter noodle-ui build && go build -o ./bin/noodle.new . && mv -f ./bin/noodle.new ./bin/noodle",
     "generate": "go generate ./generate/...",
     "release": "node ./scripts/release.mjs",
     "test": "go test ./...",
@@ -35,6 +35,16 @@
     "clean": "rm -f ./bin/noodle && rm -rf ui/dist/client/assets ui/dist/client/index.html",
     "mark-done": "sh scripts/mark-done.sh",
     "sandbox": "sh scripts/sandbox.sh",
+    "service:status": "bash scripts/service.sh status",
+    "service:install": "bash scripts/service.sh install",
+    "service:drain": "bash scripts/service.sh drain --wait",
+    "service:start": "bash scripts/service.sh start",
+    "service:restart": "bash scripts/service.sh restart",
+    "service:restart:drain": "bash scripts/service.sh restart --drain",
+    "service:deploy": "bash scripts/service.sh deploy",
+    "service:deploy:drain": "bash scripts/service.sh deploy --drain",
+    "service:stop": "bash scripts/service.sh stop",
+    "service:logs": "bash scripts/service.sh logs -f",
     "test:smoke": "go test -tags e2e -timeout 600s -count=1 ./e2e/"
   },
   "devDependencies": {
