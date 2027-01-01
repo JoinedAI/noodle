@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/poteto/noodle/parse"
 )
 
 func TestClaudeControllerSteerableReturnsTrue(t *testing.T) {
@@ -280,6 +282,53 @@ func TestProcessSessionControllerReturnsClaudeController(t *testing.T) {
 	ctrl := session.Controller()
 	if !ctrl.Steerable() {
 		t.Fatal("Controller().Steerable() = false with claude controller, want true")
+	}
+}
+
+func TestProcessSessionTurnEndingErrorUnblocksControllerWhileMidTurnErrorKeepsActive(t *testing.T) {
+	buf := &safeBuffer{}
+	cc := newClaudeController(buf)
+	session := &processSession{controller: cc}
+
+	// Turn starts.
+	session.processHook(parse.CanonicalEvent{Type: parse.EventInit})
+
+	// Mid-turn tool error (TurnEnded=false) must NOT transition the controller to idle.
+	session.processHook(parse.CanonicalEvent{Type: parse.EventError, Message: "Bash: exit 1", TurnEnded: false})
+	cc.mu.Lock()
+	midState := cc.state
+	cc.mu.Unlock()
+	if midState != turnActive {
+		t.Fatalf("after mid-turn error state = %d, want turnActive (%d)", midState, turnActive)
+	}
+
+	// Queue a wakeup message while the turn is active.
+	sent := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		sent <- cc.SendMessage(ctx, "[backlog_changed] wake up")
+	}()
+	time.Sleep(25 * time.Millisecond)
+
+	// Claude emits an error result (is_error:true -> EventError with TurnEnded:true).
+	// Controller must transition through idle and immediately drain the queued wakeup.
+	session.processHook(parse.CanonicalEvent{Type: parse.EventError, Message: "turn failed", TurnEnded: true})
+
+	select {
+	case err := <-sent:
+		if err != nil {
+			t.Fatalf("queued SendMessage failed after turn-ending error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("queued SendMessage deadlocked after turn-ending error")
+	}
+
+	buf.mu.Lock()
+	written := buf.buf.String()
+	buf.mu.Unlock()
+	if !strings.Contains(written, "[backlog_changed] wake up") {
+		t.Fatalf("expected queued wakeup written to stdin, got %q", written)
 	}
 }
 

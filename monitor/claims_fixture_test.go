@@ -253,3 +253,55 @@ func TestReadSessionClaudeCumulativeCostDeltas(t *testing.T) {
 		t.Fatalf("tokens = (%d, %d), want (36, 11532)", claims.TokensIn, claims.TokensOut)
 	}
 }
+
+func TestReadSessionTurnEndingErrorMarksFailedAndRecoversOnNextResult(t *testing.T) {
+	runtimeDir := t.TempDir()
+	sessionID := "cook-aborted"
+	sessionPath := filepath.Join(runtimeDir, "sessions", sessionID)
+	if err := os.MkdirAll(sessionPath, 0o755); err != nil {
+		t.Fatalf("mkdir session path: %v", err)
+	}
+
+	// Non-scheduler cook whose turn terminates with is_error:true (turn_ended:true)
+	// should be marked Failed (so monitor reaps it instead of leaving it a zombie).
+	canonical := strings.Join([]string{
+		`{"provider":"claude","type":"init","message":"started","timestamp":"2026-12-31T16:33:34Z"}`,
+		`{"provider":"claude","type":"error","message":"turn failed","timestamp":"2026-12-31T16:39:45Z","cost_usd":4.02,"tokens_in":28,"tokens_out":33483,"turn_ended":true}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(sessionPath, "canonical.ndjson"), []byte(canonical), 0o644); err != nil {
+		t.Fatalf("write canonical events: %v", err)
+	}
+
+	reader := NewCanonicalClaimsReader(runtimeDir)
+	claims, err := reader.ReadSession(sessionID)
+	if err != nil {
+		t.Fatalf("read session claims: %v", err)
+	}
+	if !claims.Failed {
+		t.Fatal("expected failed=true when turn_ended error is present")
+	}
+	if claims.Completed {
+		t.Fatal("expected completed=false when only a turn_ended error is present")
+	}
+	if claims.TotalCostUSD < 4.019 || claims.TotalCostUSD > 4.021 {
+		t.Fatalf("TotalCostUSD = %f, want 4.02", claims.TotalCostUSD)
+	}
+
+	// If a later steerable turn succeeds (e.g. persistent scheduler recovering),
+	// Failed resets to false and Completed becomes true.
+	recovered := canonical + `{"provider":"claude","type":"result","message":"turn complete","timestamp":"2026-12-31T16:40:00Z","cost_usd":4.50,"tokens_in":10,"tokens_out":100}` + "\n"
+	if err := os.WriteFile(filepath.Join(sessionPath, "canonical.ndjson"), []byte(recovered), 0o644); err != nil {
+		t.Fatalf("rewrite canonical events: %v", err)
+	}
+	claims2, err := reader.ReadSession(sessionID)
+	if err != nil {
+		t.Fatalf("read recovered claims: %v", err)
+	}
+	if claims2.Failed || !claims2.Completed {
+		t.Fatalf("expected Failed=false Completed=true after recovery, got Failed=%v Completed=%v", claims2.Failed, claims2.Completed)
+	}
+	if claims2.TotalCostUSD < 4.499 || claims2.TotalCostUSD > 4.501 {
+		t.Fatalf("recovered TotalCostUSD = %f, want 4.50", claims2.TotalCostUSD)
+	}
+}

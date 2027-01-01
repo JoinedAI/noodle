@@ -77,7 +77,11 @@ func (s *processSession) start(ctx context.Context) {
 func (s *processSession) processHook(ce parse.CanonicalEvent) {
 	s.observeCanonicalEvent(ce)
 	if s.controller != nil {
-		s.controller.NotifyEvent(string(ce.Type))
+		eventType := string(ce.Type)
+		if ce.Type == parse.EventError && ce.TurnEnded {
+			eventType = string(parse.EventResult)
+		}
+		s.controller.NotifyEvent(eventType)
 	}
 }
 

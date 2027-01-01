@@ -15,7 +15,7 @@ source_hash: 769878f4ff03b35dbc16673663798ef95f20c400f69354cd282a45ef1fa530a0
 ## Expected Events
 
 ```ndjson
-{"provider":"claude","type":"error","message":"Provider internal error","timestamp":"2026-02-22T18:20:00Z"}
+{"provider":"claude","type":"error","message":"Provider internal error","timestamp":"2026-02-22T18:20:00Z","turn_ended":true}
 {"provider":"codex","type":"action","message":"$ pnpm typecheck","timestamp":"2026-02-22T18:20:00Z"}
 ```
 

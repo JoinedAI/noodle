@@ -84,28 +84,17 @@ func (r *CanonicalClaimsReader) ReadSession(sessionID string) (SessionClaims, er
 				claims.LastAction = message
 			}
 		case parse.EventResult:
-			provider := strings.TrimSpace(event.Provider)
-			if provider == "" {
-				provider = claims.Provider
-			}
-			if strings.EqualFold(provider, "claude") {
-				// Claude Code's result.total_cost_usd is cumulative across turns.
-				if event.CostUSD > 0 {
-					delta := event.CostUSD - lastClaudeCost
-					if delta < 0 {
-						delta = event.CostUSD
-					}
-					lastClaudeCost = event.CostUSD
-					claims.TotalCostUSD += delta
-				}
-			} else {
-				claims.TotalCostUSD += event.CostUSD
-			}
-			claims.TokensIn += event.TokensIn
-			claims.TokensOut += event.TokensOut
+			recordEventUsage(&claims, event, &lastClaudeCost)
 			claims.Completed = true
+			claims.Failed = false
+		case parse.EventError:
+			if event.TurnEnded {
+				recordEventUsage(&claims, event, &lastClaudeCost)
+				claims.Failed = true
+			}
 		case parse.EventComplete:
 			claims.Completed = true
+			claims.Failed = false
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -127,6 +116,28 @@ func (r *CanonicalClaimsReader) ReadSession(sessionID string) (SessionClaims, er
 	}
 
 	return claims, nil
+}
+
+func recordEventUsage(claims *SessionClaims, event parse.CanonicalEvent, lastClaudeCost *float64) {
+	provider := strings.TrimSpace(event.Provider)
+	if provider == "" {
+		provider = claims.Provider
+	}
+	if strings.EqualFold(provider, "claude") {
+		// Claude Code's result.total_cost_usd is cumulative across turns.
+		if event.CostUSD > 0 {
+			delta := event.CostUSD - *lastClaudeCost
+			if delta < 0 {
+				delta = event.CostUSD
+			}
+			*lastClaudeCost = event.CostUSD
+			claims.TotalCostUSD += delta
+		}
+	} else {
+		claims.TotalCostUSD += event.CostUSD
+	}
+	claims.TokensIn += event.TokensIn
+	claims.TokensOut += event.TokensOut
 }
 
 func (r *CanonicalClaimsReader) readSpawnMetadata(sessionID string) (SessionClaims, error) {

@@ -129,6 +129,7 @@ func (ClaudeAdapter) Parse(line []byte) ([]CanonicalEvent, error) {
 		isError := parseFlexibleBool(payload.IsError) || parseFlexibleBool(payload.IsErrorV2)
 		if subType == "error" || isError {
 			event.Type = EventError
+			event.TurnEnded = true
 			event.Message = stringx.FirstNonEmpty(
 				extractFlexibleMessage(payload.Error),
 				extractFlexibleMessage(payload.Result),
