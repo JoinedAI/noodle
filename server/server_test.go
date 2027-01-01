@@ -620,6 +620,107 @@ func TestIsLocalhostOrigin(t *testing.T) {
 	}
 }
 
+func TestIsAllowedOriginTailscaleAndSameOrigin(t *testing.T) {
+	cases := []struct {
+		name          string
+		host          string
+		forwardedHost string
+		origin        string
+		want          bool
+	}{
+		{
+			name:   "tailscale same Host",
+			host:   "substrate01.tailc2020.ts.net",
+			origin: "https://substrate01.tailc2020.ts.net",
+			want:   true,
+		},
+		{
+			name:          "tailscale X-Forwarded-Host default 443",
+			host:          "127.0.0.1:3333",
+			forwardedHost: "substrate01.tailc2020.ts.net:443",
+			origin:        "https://substrate01.tailc2020.ts.net",
+			want:          true,
+		},
+		{
+			name:          "tailscale X-Forwarded-Host custom port",
+			host:          "127.0.0.1:3333",
+			forwardedHost: "substrate01.tailc2020.ts.net:8443",
+			origin:        "https://substrate01.tailc2020.ts.net:8443",
+			want:          true,
+		},
+		{
+			name:          "rejects cross-site even with ts.net suffix spoofing",
+			host:          "127.0.0.1:3333",
+			forwardedHost: "substrate01.tailc2020.ts.net.evil.com",
+			origin:        "https://substrate01.tailc2020.ts.net.evil.com",
+			want:          false,
+		},
+		{
+			name:          "rejects mismatched Origin vs X-Forwarded-Host",
+			host:          "127.0.0.1:3333",
+			forwardedHost: "substrate01.tailc2020.ts.net",
+			origin:        "https://other.tailc2020.ts.net",
+			want:          false,
+		},
+		{
+			name:          "rejects non-ts.net X-Forwarded-Host",
+			host:          "127.0.0.1:3333",
+			forwardedHost: "evil.com",
+			origin:        "https://evil.com",
+			want:          false,
+		},
+		{
+			name:   "rejects cross-site evil.com",
+			host:   "127.0.0.1:3333",
+			origin: "https://evil.com",
+			want:   false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/api/ws", nil)
+			req.Host = tc.host
+			if tc.forwardedHost != "" {
+				req.Header.Set("X-Forwarded-Host", tc.forwardedHost)
+			}
+			got := isAllowedOrigin(req, tc.origin)
+			if got != tc.want {
+				t.Fatalf("isAllowedOrigin(host=%q, xfh=%q, origin=%q) = %v, want %v", tc.host, tc.forwardedHost, tc.origin, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWSTailscaleOriginAllowedAndCrossSiteBlocked(t *testing.T) {
+	s, _ := testServer(t)
+	ts := httptest.NewServer(s.httpServer.Handler)
+	defer ts.Close()
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/ws"
+
+	// Allowed: Tailscale Serve reverse-proxy headers.
+	okHeaders := http.Header{
+		"Origin":           []string{"https://substrate01.tailc2020.ts.net"},
+		"X-Forwarded-Host": []string{"substrate01.tailc2020.ts.net"},
+	}
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, okHeaders)
+	if err != nil {
+		t.Fatalf("expected Tailscale HTTPS WS dial to succeed, got: %v", err)
+	}
+	_ = conn.Close()
+
+	// Rejected: cross-site Origin.
+	badHeaders := http.Header{
+		"Origin": []string{"https://evil.com"},
+	}
+	_, resp, err := websocket.DefaultDialer.Dial(wsURL, badHeaders)
+	if err == nil {
+		t.Fatalf("expected cross-site WS dial to fail")
+	}
+	if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for cross-site WS dial, got %v", resp)
+	}
+}
+
 func TestPostControlEnqueue(t *testing.T) {
 	s, dir := testServer(t)
 

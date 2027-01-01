@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,5 +187,103 @@ func TestWorkOrderConcurrencyExcludesSchedulerAndParkedReviews(t *testing.T) {
 	}
 	if plan.CapacityRemaining != 0 {
 		t.Fatalf("expected CapacityRemaining=0, got %d", plan.CapacityRemaining)
+	}
+}
+
+func TestBaseBranchAdvanceWakesActiveSteerableScheduler(t *testing.T) {
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	cfg := config.DefaultConfig()
+	cfg.Worktree.Landing = "pr"
+	cfg.Worktree.Base = "origin/main"
+
+	l := New(t.TempDir(), "noodle", cfg, Dependencies{
+		Runtimes: map[string]loopruntime.Runtime{"process": newMockRuntime()},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     &fakeMise{},
+		Monitor:  fakeMonitor{},
+		Registry: handoffTestRegistry(),
+		Now:      func() time.Time { return now },
+	})
+
+	ctrl := &mockController{steerable: true}
+	schedSess := &steerableSession{
+		mockSession: &mockSession{id: "schedule-1", status: "running", done: make(chan struct{})},
+		ctrl:        ctrl,
+	}
+	l.cooks.activeCooksByOrder[scheduleOrderID] = &cookHandle{
+		cookIdentity: cookIdentity{
+			orderID: scheduleOrderID,
+			stage:   Stage{TaskKey: scheduleOrderID, Skill: "schedule"},
+		},
+		session: schedSess,
+	}
+
+	remoteSHA := "1111111aaaaaaa"
+	resolveCalls := 0
+	fetchCalls := 0
+	l.TestBaseRefResolver = func(_ context.Context, _, remote, branch string) (string, error) {
+		resolveCalls++
+		if remote != "origin" || branch != "main" {
+			t.Fatalf("unexpected remote/branch: %s/%s", remote, branch)
+		}
+		return remoteSHA, nil
+	}
+	l.TestBaseRefFetcher = func(_ context.Context, _, _, _ string) error {
+		fetchCalls++
+		return nil
+	}
+
+	readSent := func() (int, string) {
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		return ctrl.sendCalls, ctrl.lastSentMessage
+	}
+
+	// First check seeds baseline without waking or fetching.
+	l.reconcileBaseBranch(context.Background())
+	time.Sleep(20 * time.Millisecond)
+	if resolveCalls != 1 || fetchCalls != 0 {
+		t.Fatalf("seed check: resolve=%d fetch=%d, want 1/0", resolveCalls, fetchCalls)
+	}
+	if n, msg := readSent(); n != 0 {
+		t.Fatalf("expected no wakeup on seed, got %d (%q)", n, msg)
+	}
+
+	// Within 30s throttle window, resolver is skipped even if remote changed.
+	remoteSHA = "2222222bbbbbbb"
+	now = now.Add(10 * time.Second)
+	l.reconcileBaseBranch(context.Background())
+	if resolveCalls != 1 {
+		t.Fatalf("expected throttled skip, got resolveCalls=%d", resolveCalls)
+	}
+
+	// After 30s, changed SHA triggers fetch and wakes the scheduler.
+	now = now.Add(25 * time.Second)
+	l.reconcileBaseBranch(context.Background())
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if n, _ := readSent(); n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if fetchCalls != 1 {
+		t.Fatalf("expected 1 fetch call on SHA change, got %d", fetchCalls)
+	}
+	n, msg := readSent()
+	if n != 1 {
+		t.Fatalf("expected 1 wakeup message, got %d (%q)", n, msg)
+	}
+	if !strings.Contains(msg, "[main_advanced]") || !strings.Contains(msg, "1111111") || !strings.Contains(msg, "2222222") {
+		t.Fatalf("unexpected wakeup message: %q", msg)
+	}
+
+	// Subsequent check with same SHA does not wake again.
+	now = now.Add(35 * time.Second)
+	l.reconcileBaseBranch(context.Background())
+	time.Sleep(20 * time.Millisecond)
+	if n2, _ := readSent(); n2 != 1 {
+		t.Fatalf("expected no duplicate wakeup on unchanged SHA, got %d", n2)
 	}
 }

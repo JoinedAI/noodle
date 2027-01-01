@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -456,11 +457,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = enc.Encode(v)
 }
 
-// corsMiddleware allows requests from any localhost origin (dev).
+// corsMiddleware allows requests from localhost dev origins and same-origin
+// reverse-proxy origins (e.g. Tailscale HTTPS Serve).
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if isLocalhostOrigin(origin) {
+		if isAllowedOrigin(r, origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -473,6 +475,60 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func isAllowedOrigin(r *http.Request, origin string) bool {
+	if isLocalhostOrigin(origin) {
+		return true
+	}
+	if r == nil {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	originHost := normalizeHostPort(u.Scheme, u.Host)
+	if originHost == "" {
+		return false
+	}
+	if reqHost := normalizeHostPort(u.Scheme, r.Host); reqHost != "" && originHost == reqHost {
+		return true
+	}
+	if fwdHost := firstForwardedHost(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+		if u.Scheme == "https" && isTailscaleHost(u.Hostname()) && originHost == normalizeHostPort("https", fwdHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeHostPort(scheme, rawHost string) string {
+	host := strings.ToLower(strings.TrimSpace(rawHost))
+	if host == "" {
+		return ""
+	}
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return host
+	}
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		if strings.Contains(h, ":") {
+			return "[" + h + "]"
+		}
+		return h
+	}
+	return net.JoinHostPort(h, port)
+}
+
+func firstForwardedHost(header string) string {
+	first, _, _ := strings.Cut(header, ",")
+	return strings.TrimSpace(first)
+}
+
+func isTailscaleHost(hostname string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(hostname), "."))
+	return strings.HasSuffix(h, ".ts.net") && len(h) > len(".ts.net")
+}
+
 func isLocalhostOrigin(origin string) bool {
 	origin = stringx.Normalize(origin)
 	if origin == "" {
@@ -480,5 +536,8 @@ func isLocalhostOrigin(origin string) bool {
 	}
 	return strings.HasPrefix(origin, "http://localhost:") ||
 		strings.HasPrefix(origin, "http://127.0.0.1:") ||
-		strings.HasPrefix(origin, "http://[::1]:")
+		strings.HasPrefix(origin, "http://[::1]:") ||
+		origin == "http://localhost" ||
+		origin == "http://127.0.0.1" ||
+		origin == "http://[::1]"
 }

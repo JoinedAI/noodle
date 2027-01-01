@@ -586,6 +586,7 @@ func (l *Loop) runCycleMaintenance(ctx context.Context) (bool, error) {
 	if err := l.reconcilePendingPRReviews(ctx); err != nil {
 		return false, err
 	}
+	l.reconcileBaseBranch(ctx)
 	if err := l.processControlCommands(); err != nil {
 		return false, err
 	}

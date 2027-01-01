@@ -344,14 +344,14 @@ func (h *wsHub) loadInitialSnapshot(runtimeDir string, now func() time.Time, pro
 	return fmt.Appendf(nil, `{"type":"snapshot","data":%s}`, data), nil
 }
 
-// upgrader allows localhost origins for dev.
+// upgrader allows localhost dev origins and same-origin / Tailscale HTTPS origins.
 var wsUpgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
 		origin := r.Header.Get("Origin")
 		if origin == "" {
 			return true
 		}
-		return isLocalhostOrigin(origin)
+		return isAllowedOrigin(r, origin)
 	},
 }
 

@@ -227,6 +227,8 @@ type Loop struct {
 	reconciledFailures     []reconciledFailure
 	lastMiseWarnings       []string
 	lastPRReconcile        time.Time
+	lastBaseRefCheck       time.Time
+	lastBaseRefSHA         string
 	lastBacklogFingerprint string
 	lastBacklogItems       map[string]string
 
@@ -236,4 +238,6 @@ type Loop struct {
 	// at specific points in the state-persistence pipeline.
 	TestFlushBarrier      func() // called between file writes in flushState()
 	TestControlAckBarrier func() // called between command processing and ack write in processControlCommands()
+	TestBaseRefResolver   func(ctx context.Context, projectDir, remote, branch string) (string, error)
+	TestBaseRefFetcher    func(ctx context.Context, projectDir, remote, branch string) error
 }
