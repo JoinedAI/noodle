@@ -199,8 +199,11 @@ func (l *Loop) reconcileStaleDispatchStages() error {
 	changed := false
 	now := timeNowUTC(l.deps.Now)
 	for orderID, order := range l.canonical.Orders {
+		isSchedule := strings.EqualFold(strings.TrimSpace(orderID), scheduleOrderID)
 		if order.Status.IsTerminal() {
-			continue
+			if !isSchedule || (order.Status != state.OrderFailed && order.Status != state.OrderCancelled) {
+				continue
+			}
 		}
 		if _, adopted := l.cooks.adoptedTargets[orderID]; adopted {
 			continue
@@ -208,7 +211,9 @@ func (l *Loop) reconcileStaleDispatchStages() error {
 		orderChanged := false
 		for i := range order.Stages {
 			stage := order.Stages[i]
-			if stage.Status != state.StageDispatching && stage.Status != state.StageRunning {
+			resettable := stage.Status == state.StageDispatching || stage.Status == state.StageRunning ||
+				(isSchedule && (stage.Status == state.StageFailed || stage.Status == state.StageCancelled))
+			if !resettable {
 				continue
 			}
 			stage.Status = state.StagePending
@@ -225,7 +230,7 @@ func (l *Loop) reconcileStaleDispatchStages() error {
 			order.Stages[i] = stage
 			orderChanged = true
 			changed = true
-			if strings.EqualFold(strings.TrimSpace(orderID), scheduleOrderID) {
+			if isSchedule {
 				l.logger.Info("startup reset stale canonical schedule stage", "order", orderID, "stage", i)
 			} else {
 				l.logger.Info("startup reset stale canonical dispatch stage", "order", orderID, "stage", i)
@@ -251,8 +256,15 @@ func (l *Loop) reconcileStaleDispatchStages() error {
 			if _, reviewed := l.canonical.PendingReviews[order.ID]; reviewed {
 				continue
 			}
+			isSchedule := isScheduleOrder(*order)
+			if isSchedule && order.Status == OrderStatusFailed {
+				order.Status = OrderStatusActive
+				ordersChanged = true
+			}
 			for si := range order.Stages {
-				if order.Stages[si].Status != StageStatusActive {
+				resetLegacy := order.Stages[si].Status == StageStatusActive ||
+					(isSchedule && (order.Stages[si].Status == StageStatusFailed || order.Stages[si].Status == StageStatusCancelled))
+				if !resetLegacy {
 					continue
 				}
 				order.Stages[si].Status = StageStatusPending

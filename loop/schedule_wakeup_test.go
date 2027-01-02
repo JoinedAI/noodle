@@ -287,3 +287,75 @@ func TestBaseBranchAdvanceWakesActiveSteerableScheduler(t *testing.T) {
 		t.Fatalf("expected no duplicate wakeup on unchanged SHA, got %d", n2)
 	}
 }
+
+func TestReconcileStaleDispatchStagesRecoversFailedScheduleOrder(t *testing.T) {
+	projectDir := t.TempDir()
+	runtimeDir := filepath.Join(projectDir, ".noodle")
+	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+		t.Fatalf("mkdir runtime: %v", err)
+	}
+
+	cfg := config.DefaultConfig()
+	l := New(projectDir, "noodle", cfg, Dependencies{
+		Runtimes: map[string]loopruntime.Runtime{"process": newMockRuntime()},
+		Worktree: &fakeWorktree{},
+		Adapter:  &fakeAdapterRunner{},
+		Mise:     &fakeMise{},
+		Monitor:  fakeMonitor{},
+		Registry: handoffTestRegistry(),
+		Now:      time.Now,
+	})
+
+	// Simulate graceful shutdown cancelling the active schedule cook and marking
+	// the schedule order failed in both canonical state and orders.json.
+	l.canonical.Orders[scheduleOrderID] = state.OrderNode{
+		OrderID: scheduleOrderID,
+		Status:  state.OrderFailed,
+		Stages: []state.StageNode{{
+			StageIndex: 0,
+			TaskKey:    scheduleOrderID,
+			Skill:      "schedule",
+			Status:     state.StageFailed,
+		}},
+	}
+	l.canonicalLoaded = true
+	failedLegacy := OrdersFile{
+		Orders: []Order{{
+			ID:     scheduleOrderID,
+			Title:  "scheduling tasks based on your backlog",
+			Status: OrderStatusFailed,
+			Stages: []Stage{{
+				TaskKey:  scheduleOrderID,
+				Skill:    "schedule",
+				Provider: "claude",
+				Model:    "claude-opus-5-6",
+				Status:   StageStatusFailed,
+			}},
+		}},
+	}
+	writeTestOrders(t, runtimeDir, failedLegacy)
+
+	if err := l.reconcileStaleDispatchStages(); err != nil {
+		t.Fatalf("reconcileStaleDispatchStages: %v", err)
+	}
+
+	gotCanonical := l.canonical.Orders[scheduleOrderID]
+	if gotCanonical.Status.IsTerminal() {
+		t.Fatalf("canonical schedule status = %q, want non-terminal active/pending", gotCanonical.Status)
+	}
+	if gotCanonical.Stages[0].Status != state.StagePending {
+		t.Fatalf("canonical schedule stage[0] status = %q, want %q", gotCanonical.Stages[0].Status, state.StagePending)
+	}
+	plan := dispatch.PlanDispatches(l.canonical, 3, nil)
+	if len(plan.Candidates) != 1 || plan.Candidates[0].OrderID != scheduleOrderID {
+		t.Fatalf("expected schedule to be dispatchable after startup recovery, got candidates=%#v", plan.Candidates)
+	}
+
+	gotLegacy, err := l.currentOrders()
+	if err != nil {
+		t.Fatalf("currentOrders: %v", err)
+	}
+	if len(gotLegacy.Orders) != 1 || gotLegacy.Orders[0].Status != OrderStatusActive || gotLegacy.Orders[0].Stages[0].Status != StageStatusPending {
+		t.Fatalf("unexpected legacy orders after recovery: %+v", gotLegacy.Orders)
+	}
+}
